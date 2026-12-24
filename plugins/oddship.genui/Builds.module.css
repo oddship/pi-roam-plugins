@@ -1,0 +1,226 @@
+/* SPDX-License-Identifier: MIT */
+.report {
+	container-type: inline-size;
+	--marker: 1.1rem;
+	--tight: var(--semantic-dimension-space-gap-xx-small);
+	--gap: var(--semantic-dimension-space-gap-small);
+	--line: 1px solid var(--semantic-color-border-secondary);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--gap);
+	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+}
+.line,
+.overview,
+.groupLabel,
+.axis {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: var(--tight) var(--gap);
+}
+.line,
+.axis {
+	justify-content: space-between;
+}
+.overview:empty {
+	display: none;
+}
+.overview > span,
+.axis,
+.groupLabel,
+.keyLabel,
+.meta,
+.body,
+.tag {
+	font: var(--semantic-typography-ui-secondary);
+}
+.overview > span,
+.axis,
+.groupLabel,
+.keyLabel,
+.meta,
+.body {
+	color: var(--semantic-color-text-secondary);
+}
+.overview > span + span {
+	padding-inline-start: var(--gap);
+	border-inline-start: var(--line);
+}
+.tools {
+	display: grid;
+	grid-template-columns: min(52%, 13rem) minmax(0, 1fr);
+	align-items: center;
+	gap: var(--gap);
+}
+.tools > * {
+	min-width: 0;
+}
+@container (inline-size < 15rem) {
+	.tools {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+.board {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+	gap: var(--gap);
+}
+.groupLabel {
+	padding-block: var(--gap);
+}
+.board .group {
+	border: var(--line);
+	border-radius: var(--semantic-dimension-radius-large);
+	padding-inline: var(--gap);
+}
+.board .groupLabel {
+	justify-content: space-between;
+}
+.row {
+	border-block-start: var(--line);
+}
+.row summary,
+.row:not(details) {
+	padding-block: var(--gap);
+}
+.row summary {
+	cursor: pointer;
+	list-style-position: outside;
+	margin-inline-start: var(--marker);
+}
+.row summary::marker {
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.8em;
+}
+.row:not(details),
+.body {
+	margin-inline-start: var(--marker);
+}
+.row summary:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+.head {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) fit-content(42%);
+	align-items: baseline;
+	gap: var(--tight) var(--gap);
+}
+.title {
+	grid-area: 1 / 1;
+}
+.tag {
+	grid-area: 1 / 2;
+	text-align: end;
+}
+.meta,
+.track {
+	grid-column: 1 / -1;
+}
+.keyLabel {
+	grid-area: 1 / 1;
+}
+.keyLabel + .title {
+	grid-area: 2 / 1 / 3 / -1;
+}
+.report[data-kind="Coverage"] .title,
+.report[data-kind="Dependencies"] .title,
+.keyLabel {
+	font-family: var(--semantic-font-family-code);
+	font-size: 0.875em;
+}
+.body {
+	white-space: pre-wrap;
+	padding-inline-start: var(--gap);
+	border-inline-start: var(--line);
+	margin-block-end: var(--gap);
+}
+.body ol {
+	margin: 0;
+	padding-inline-start: 1.25rem;
+}
+.body li + li {
+	margin-block-start: var(--tight);
+}
+@container (inline-size >= 32rem) {
+	.report:not([data-kind="Board"]) .head {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 30%) minmax(0, 6.5rem);
+	}
+	.report:not([data-kind="Board"]) .tag {
+		grid-area: 1 / 3;
+	}
+	.report:not([data-kind="Board"]) .title {
+		grid-column: 1 / 3;
+	}
+	.report:not([data-kind="Board"]) .head:has(.track) .title {
+		grid-column: 1;
+	}
+	.head .track {
+		grid-area: 1 / 2;
+		align-self: center;
+		margin-block: 0;
+	}
+	.report[data-kind="Roadmap"] .head {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 5rem) 43%;
+	}
+	.report[data-kind="Roadmap"] .tag {
+		grid-area: 1 / 2;
+	}
+	.report[data-kind="Roadmap"] .meta {
+		grid-column: 1 / 3;
+	}
+	.report[data-kind="Roadmap"] .track {
+		grid-area: 1 / 3 / 3 / 4;
+	}
+	.axis {
+		margin-inline-start: var(--marker);
+		padding-inline-start: 57%;
+	}
+}
+.track,
+.track > span,
+.fill,
+.progress {
+	display: block;
+	block-size: 0.42rem;
+	border-radius: var(--semantic-dimension-radius-small);
+	position: relative;
+}
+.track {
+	margin-block: 0.25rem;
+	background: var(--semantic-color-border-secondary);
+}
+.fill,
+.progress {
+	background: currentColor;
+}
+.fill:has(+ .progress) {
+	opacity: 0.35;
+}
+.progress {
+	position: absolute;
+	inset-block-start: 0;
+	min-width: 0;
+}
+.diamond {
+	position: absolute;
+	inset-inline-start: 50%;
+	transform: translate(-50%, -50%);
+	inset-block-start: 50%;
+}
+.good {
+	color: var(--semantic-color-text-positive);
+}
+.bad {
+	color: var(--semantic-color-text-negative);
+}
+.info {
+	color: var(--semantic-color-text-information);
+}
+.warn {
+	color: var(--semantic-color-text-on-secondary-fill-warning);
+}
+.report[data-kind="Roadmap"] .track {
+	margin-inline: 0.4em;
+}

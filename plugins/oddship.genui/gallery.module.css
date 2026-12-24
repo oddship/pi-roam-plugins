@@ -1,0 +1,153 @@
+/* SPDX-License-Identifier: MIT */
+.gallery,
+.block {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 8px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	color: var(--semantic-color-text-primary);
+}
+.gallery {
+	padding: 0;
+	container-type: inline-size;
+}
+.tabs {
+	min-width: 0;
+}
+.tabStrip {
+	overflow-x: auto;
+	white-space: nowrap;
+	padding-block: 4px;
+}
+.tabStrip [role="tab"] {
+	flex: none;
+}
+.panel {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+	padding-block-start: 8px;
+}
+.panel[hidden] {
+	display: none;
+}
+.layout {
+	display: grid;
+	grid-template-columns: minmax(200px, 32%) minmax(0, 1fr);
+	gap: 12px;
+	align-items: start;
+}
+.detail {
+	min-width: 0;
+}
+.gallery small {
+	font: var(--semantic-typography-ui-tertiary);
+	color: var(--semantic-color-text-secondary);
+}
+.block {
+	margin-block: 12px;
+	font: var(--semantic-typography-ui-secondary);
+}
+.block pre {
+	white-space: pre-wrap;
+	overflow: auto;
+	max-height: 18rem;
+}
+.tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+.tools details[open] {
+	flex-basis: 100%;
+}
+.block summary {
+	cursor: pointer;
+}
+.popup {
+	padding: 12px;
+	gap: 12px;
+	width: min(840px, 94vw);
+	max-width: 94vw;
+	max-height: 90dvh;
+	overflow: auto;
+}
+.header {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 0;
+}
+.title {
+	margin-right: auto;
+	font-size: 18px;
+}
+/* Originals remain owned by React; reveal automatically if the portal goes away. */
+[data-code-snippet]:has(+ .inlineSlot > section) {
+	display: none !important;
+}
+.inlineSlot {
+	min-width: 0;
+	container-type: inline-size;
+}
+.options {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+.options > summary {
+	width: fit-content;
+	margin-inline-start: auto;
+}
+.options .tools {
+	justify-content: flex-end;
+	padding-block-start: var(--semantic-dimension-space-gap-small);
+}
+/* Long IDs should wrap before they push adjacent columns off a narrow pane. */
+.block table :is(th, td) {
+	min-inline-size: 9ch;
+	overflow-wrap: anywhere;
+}
+
+.loadingPreview {
+	display: block;
+	padding-block: 12px;
+}
+.diagramSkeleton {
+	display: grid;
+	position: relative;
+	width: min(100%, 340px);
+	grid-template-columns: 1fr 1fr;
+	justify-items: center;
+	row-gap: 24px;
+	color: color-mix(in srgb, currentColor 16%, transparent);
+}
+.diagramSkeleton .placeholderNode {
+	display: block;
+	width: min(80%, 116px);
+	height: 36px;
+	border-radius: 6px;
+}
+.diagramSkeleton .placeholderNode:first-child {
+	grid-column: 1 / -1;
+}
+.diagramSkeleton::before,
+.diagramSkeleton::after {
+	content: "";
+	position: absolute;
+	height: 12px;
+}
+.diagramSkeleton::before {
+	top: 36px;
+	left: 50%;
+	border-left: 1px solid;
+}
+.diagramSkeleton::after {
+	top: 48px;
+	inset-inline: 25%;
+	border: 1px solid;
+	border-bottom: none;
+	border-radius: 5px 5px 0 0;
+}

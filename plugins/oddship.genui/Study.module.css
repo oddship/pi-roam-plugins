@@ -1,0 +1,218 @@
+/* SPDX-License-Identifier: MIT */
+.flow,
+.table,
+.cell {
+	display: flex;
+	flex-direction: column;
+	gap: var(--small);
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+.flow progress {
+	inline-size: 100%;
+	block-size: 0.5rem;
+	accent-color: var(--semantic-color-text-information);
+}
+.flow small,
+.table small {
+	display: block;
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--small);
+}
+.tiles {
+	display: grid;
+	gap: var(--small);
+	grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+}
+.flow .tile,
+.flow .prompt,
+.flow .face {
+	height: auto;
+	block-size: auto;
+	white-space: normal;
+	justify-content: flex-start;
+	text-align: start;
+	padding: var(--small);
+	border-radius: var(--semantic-dimension-radius-medium);
+	min-inline-size: 0;
+}
+.flow .tile > span:last-child,
+.flow .face > span {
+	inline-size: 100%;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.flow .tile[aria-pressed="true"] {
+	box-shadow: inset 0 0 0 2px var(--semantic-color-text-information);
+}
+.flow .face {
+	min-block-size: 9rem;
+	text-align: center;
+}
+.face small {
+	margin-block-start: var(--medium);
+}
+.paint {
+	display: block;
+	inline-size: 2.25rem;
+	block-size: 2.25rem;
+	border: var(--rule);
+	border-radius: var(--small);
+}
+.prose {
+	white-space: pre-wrap;
+}
+.prose code {
+	background: var(--semantic-color-background-fill);
+}
+.flow section + section {
+	border-block-start: var(--rule);
+	padding-block-start: var(--medium);
+}
+.preview {
+	display: block;
+	inline-size: 100%;
+	max-block-size: 12rem;
+	object-fit: contain;
+	margin-block-end: var(--small);
+}
+.preview[width="0"],
+.preview:not([width]) {
+	display: none;
+}
+.tiles details,
+.tiles details input {
+	min-inline-size: 0;
+	max-inline-size: 100%;
+}
+.table {
+	container-type: inline-size;
+}
+.table > button {
+	align-self: start;
+}
+.line {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--small);
+	border-block-end: var(--rule);
+	padding-block-end: var(--small);
+}
+.cell {
+	flex: 1 1 7rem;
+	align-items: start;
+	gap: 0;
+}
+.cell input {
+	inline-size: 100%;
+}
+@container (inline-size < 30rem) {
+	.cell {
+		display: grid;
+		grid-template-columns: 32% minmax(0, 1fr);
+		align-items: center;
+		gap: var(--small);
+		flex: 1 1 100%;
+	}
+	.line > button {
+		margin-inline-start: auto;
+	}
+}
+.swatch {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: var(--small);
+	align-items: center;
+}
+.chip,
+.choice {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: var(--small);
+	align-items: center;
+}
+.choice {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+.flow .tile,
+.flow .face {
+	color: var(--semantic-color-text-primary);
+	border: var(--rule);
+}
+.flow .tile:is(:hover, [aria-pressed="true"]),
+.flow .face {
+	background-color: var(--semantic-color-background-fill);
+}
+.flow .tile:hover,
+.flow .face:hover {
+	border-color: var(--semantic-color-text-information);
+}
+.flow .tile[data-result] {
+	opacity: 1;
+	box-shadow: none;
+}
+.flow .tile[data-result="correct"],
+.flow .tile[data-result="correct"] small {
+	color: var(--semantic-color-text-positive);
+	border-color: currentColor;
+}
+.flow .tile[data-result="incorrect"],
+.flow .tile[data-result="incorrect"] small {
+	color: var(--semantic-color-text-negative);
+	border-color: currentColor;
+}
+.flow .face strong {
+	font-size: 1.25em;
+	line-height: 1.4;
+}
+.flow .prompt {
+	justify-content: space-between;
+	gap: var(--small);
+	border-block-start: var(--rule);
+	border-radius: 0;
+}
+.prompt > span:first-child {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+.flow .prompt[aria-pressed="true"] {
+	background-color: var(--semantic-color-background-fill);
+}
+.tiles .flow > .tile {
+	flex-grow: 1;
+}
+.tiles summary {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+}
+.cell > :not(small) {
+	max-inline-size: 100%;
+}
+.cell > [role="switch"] {
+	justify-self: start;
+}
+@container (inline-size >= 30rem) {
+	.cell:has([role="switch"]) {
+		flex: 0 1 6rem;
+	}
+	.cell {
+		align-self: start;
+	}
+	.line > button {
+		align-self: end;
+	}
+}
+
+.flow .tile canvas {
+	margin-block-end: var(--small);
+	border-radius: var(--semantic-dimension-radius-small);
+}

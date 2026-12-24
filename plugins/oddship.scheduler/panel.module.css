@@ -1,0 +1,86 @@
+.app {
+  padding-block: var(--semantic-dimension-space-padding-large);
+  padding-inline: var(--semantic-dimension-space-padding-medium);
+}
+.panel {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--semantic-dimension-space-gap-x-small);
+  inline-size: 100%;
+  max-inline-size: 40rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.lines,
+.lines > span {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.task {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.selection,
+.panel form,
+.panel form label,
+.manual {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.panel form {
+  padding-block: 8px;
+}
+.panel form label,
+.panel input,
+.panel textarea {
+  min-width: 0;
+}
+.manage {
+  padding-block: 10px;
+}
+@container (min-width:520px) {
+  .panel form label {
+    grid-template-columns: 150px minmax(0, 1fr);
+    align-items: center;
+  }
+}
+.pane {
+  block-size: 100%;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 10px;
+}
+.count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+.targets,
+.review {
+  display: block;
+  max-block-size: 32dvh;
+  overflow: auto;
+}
+.review {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.panel input[type="datetime-local"] {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 2.25rem;
+  padding-inline: 8px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+}

@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "oddship.genui",
+	"version": "0.1.0",
+	"title": "GenUI",
+	"description": "Render interactive answers and inspect all 88 components in the session’s GenUI gallery.",
+	"icon": "apps",
+	"requires": ["pi.transcript", "pi.sessions"]
+}

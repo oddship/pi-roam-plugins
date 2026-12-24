@@ -1,0 +1,28 @@
+{
+  "name": "oddship-scheduler",
+  "private": true,
+  "license": "MIT",
+  "exports": {
+    "./contract.ts": "./contract.ts"
+  },
+  "version": "0.2.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --import @earendil-works/pi-roam/v1/testing/register --test test/*.test.ts",
+    "check": "tsc && pi-roam plugin check"
+  },
+  "peerDependencies": {
+    "@earendil-works/elanor-react": "^0.3.0",
+    "@earendil-works/pi-roam": "^1.10",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-roam": "~1.10",
+    "@types/react": "^19",
+    "@types/node": "^26",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "croner": "11.2.0"
+  }
+}

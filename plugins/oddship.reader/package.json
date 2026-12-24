@@ -1,0 +1,28 @@
+{
+  "name": "oddship.reader",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": { "./contract.ts": "./contract.ts" },
+  "scripts": {
+    "check": "tsc && pi-roam plugin check .",
+    "test": "node --import @earendil-works/pi-roam/v1/testing/register --test reader.test.ts host.test.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/elanor-react": "^0.3.0",
+    "@earendil-works/pi-roam": "^1.10",
+    "react": "^19.2.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-roam": "~1.10",
+    "@types/node": "^26",
+    "@types/react": "^19",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "saxes": "6.0.0",
+    "htmlparser2": "^10",
+    "ipaddr.js": "2.3.0"
+  }
+}

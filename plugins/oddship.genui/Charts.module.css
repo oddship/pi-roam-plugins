@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: MIT */
+.chart {
+	container-type: inline-size;
+	--space: var(--semantic-dimension-space-gap-small);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space);
+	margin: 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font: var(--semantic-typography-ui-secondary);
+	font-variant-numeric: tabular-nums;
+}
+.chart svg {
+	display: block;
+	width: 100%;
+	max-width: 680px;
+	margin: auto;
+	fill: currentColor;
+}
+.chart text {
+	font-size: 13px;
+}
+@container (max-width: 460px) {
+	.chart text {
+		font-size: 16px;
+	}
+}
+@container (max-width: 340px) {
+	.chart text {
+		font-size: 19px;
+	}
+}
+.chart figcaption::first-letter {
+	text-transform: uppercase;
+}
+.chart figcaption,
+.chart small {
+	color: var(--semantic-color-text-secondary);
+}
+.key {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space) var(--semantic-dimension-space-padding-large);
+}
+.key span {
+	min-width: 0;
+}
+.key i {
+	display: inline-block;
+	width: 0.75em;
+	height: 0.75em;
+	margin-inline-end: 0.4em;
+	background: currentColor;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+.chart [data-ink="0"] {
+	color: var(--semantic-color-text-information);
+}
+.chart [data-ink="1"] {
+	color: var(--semantic-color-text-positive);
+}
+.chart [data-ink="2"] {
+	color: var(--semantic-color-text-on-secondary-fill-warning);
+}
+.chart [data-ink="3"] {
+	color: var(--semantic-color-text-negative);
+}
+.chart [data-ink="4"] {
+	color: var(--semantic-color-text-message-sender-4);
+}
+.chart [data-ink="5"] {
+	color: var(--semantic-color-text-message-sender-5);
+}
+.chart [data-ink="6"] {
+	color: var(--semantic-color-text-message-sender-6);
+}
+.chart summary {
+	cursor: pointer;
+}
+.scroll {
+	overflow: auto;
+	max-height: 24rem;
+}
+.chart table {
+	border-collapse: collapse;
+	width: 100%;
+	text-align: end;
+}
+.chart :is(th, td) {
+	padding: var(--space);
+	border-bottom: 1px solid var(--semantic-color-border-secondary);
+}
+.chart tr > :first-child {
+	text-align: start;
+}

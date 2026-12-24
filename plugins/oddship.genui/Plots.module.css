@@ -1,0 +1,205 @@
+/* SPDX-License-Identifier: MIT */
+.plot,
+.gauge {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--semantic-dimension-space-gap-small);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+	min-width: 0;
+}
+.plot small,
+.gauge small,
+.spark small {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+.spark {
+	display: inline-flex;
+	align-items: center;
+	width: 10rem;
+	max-width: 100%;
+	gap: 0.25rem;
+}
+.spark svg {
+	width: 7rem;
+	min-width: 0;
+	cursor: crosshair;
+}
+.gauge {
+	width: 12rem;
+	max-width: 100%;
+	margin-inline: auto;
+	text-align: center;
+}
+.gauge svg {
+	display: block;
+	width: 100%;
+}
+.between,
+.wrap {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	flex-wrap: wrap;
+}
+.between {
+	justify-content: space-between;
+}
+.bar {
+	display: block;
+	width: 100%;
+	height: 1rem;
+	border-radius: 0.25rem;
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+.span {
+	border-bottom: 1px solid var(--semantic-color-border-secondary);
+	padding-bottom: 0.35rem;
+}
+.span .bar {
+	height: 0.65rem;
+	margin-top: 0.25rem;
+}
+.month {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	text-align: center;
+	gap: 1px;
+}
+.month button,
+.week button,
+.map button {
+	display: grid;
+	align-content: center;
+	justify-items: center;
+	min-width: 0;
+	cursor: pointer;
+	border: none;
+	padding: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	border-radius: 0.25rem;
+}
+.month button {
+	min-height: 2.6rem;
+}
+.month button[aria-current="date"] {
+	text-decoration: underline;
+	font-weight: bold;
+}
+.month button:hover,
+.month button[aria-pressed="true"] {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+.plot :is(.week, .month, .map) button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+	outline: 2px solid var(--semantic-color-text-information);
+	outline-offset: -2px;
+}
+.plot :is(.week, .month, .map) button:focus-visible {
+	outline-style: dashed;
+}
+.heat,
+.scroll {
+	display: flex;
+	min-width: 0;
+	gap: 1px;
+}
+.scroll {
+	overflow: auto;
+	padding-bottom: 0.25rem;
+}
+.week {
+	display: grid;
+	grid-template-rows: repeat(8, 1.5rem);
+	gap: 1px;
+	text-align: center;
+	flex: 0 0 1.5rem;
+}
+.week button {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+.week svg {
+	display: block;
+}
+.map {
+	position: relative;
+	height: clamp(12rem, 55cqi, 21rem);
+	overflow: hidden;
+}
+.map button {
+	position: absolute;
+	box-sizing: border-box;
+	overflow: hidden;
+	border: 1px solid var(--semantic-color-border-secondary);
+	white-space: nowrap;
+}
+.map button span,
+.map button small {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 100%;
+	text-align: center;
+}
+.dial {
+	display: grid;
+	align-items: end;
+	justify-items: center;
+	container-type: inline-size;
+}
+.dial svg,
+.dial strong {
+	grid-area: 1 / 1;
+	min-width: 0;
+}
+.dial strong {
+	font-size: clamp(1rem, 15cqi, 2rem);
+	line-height: 1.2;
+}
+
+.gauge {
+	gap: 0.2rem;
+	padding-block: var(--semantic-dimension-space-gap-small);
+}
+.agenda {
+	border-top: 1px solid var(--semantic-color-border-secondary);
+	padding-top: var(--semantic-dimension-space-gap-small);
+}
+.week small {
+	white-space: nowrap;
+	min-width: 0;
+	align-self: center;
+	font-size: 0.75rem;
+}
+
+.span summary,
+.breakdown summary {
+	cursor: pointer;
+}
+.span summary::marker,
+.breakdown summary::marker {
+	color: var(--semantic-color-text-secondary);
+}
+.timing {
+	display: inline-flex;
+	width: calc(100% - 1.6em);
+	justify-content: space-between;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-small);
+	vertical-align: top;
+}
+.timing small {
+	flex: none;
+	max-width: 45%;
+}
+.breakdown {
+	font: var(--semantic-typography-ui-secondary);
+}
+.breakdown button {
+	display: flex;
+	max-width: 100%;
+}

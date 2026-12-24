@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: MIT */
+/* The session wraps each side view in an auto-sized block. Only size the
+   wrapper that directly hosts this gallery, never another session view. */
+[data-coding-view]:has(> .pane) {
+	block-size: 100%;
+	min-block-size: 0;
+}
+.pane {
+	display: flex;
+	min-width: 0;
+	height: 100%;
+	overflow: hidden;
+	min-height: 0;
+	gap: var(--semantic-dimension-space-gap-small);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+}
+.list,
+.samples {
+	flex: 1;
+	min-height: 0;
+	overscroll-behavior-y: contain;
+	min-width: 0;
+	overflow: auto;
+	padding: var(--semantic-dimension-space-padding-large);
+	overflow-wrap: anywhere;
+}
+.list:not(:only-child) {
+	flex: 0 0 min(15rem, 38%);
+	border-inline-end: 1px solid var(--semantic-color-border-secondary);
+}
+.samples h2 {
+	font: var(--semantic-typography-ui-label);
+}
+.samples small,
+.samples output {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	white-space: pre-wrap;
+}
+.coverage {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	margin-block-end: var(--semantic-dimension-space-gap-small);
+}
+.coverage summary {
+	cursor: pointer;
+}
+.signature {
+	display: block;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.9em;
+	overflow-wrap: anywhere;
+	margin-bottom: 12px;
+}
+.editor {
+	margin-block: 8px;
+}
+.editor > * {
+	margin-block: 4px;
+}
+.example + .example {
+	padding-top: var(--semantic-dimension-space-padding-x-large);
+	border-top: 1px solid var(--semantic-color-border-secondary);
+}
+.pager {
+	display: flex;
+	gap: 4px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+.pager h2 {
+	margin-inline-end: auto;
+}
+
+.filter {
+	position: sticky;
+	top: calc(-1 * var(--semantic-dimension-space-padding-large));
+	z-index: 2;
+	background: var(--semantic-color-background-canvas);
+	padding-block: var(--semantic-dimension-space-gap-small);
+}
+.list {
+	scroll-padding-block: 4rem 1rem;
+}
+.samples {
+	padding-block-start: var(--semantic-dimension-space-gap-small);
+}
+.samples > * {
+	max-inline-size: 52rem;
+	margin-inline: auto;
+}
+.samples .group,
+.samples .caution {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+.samples .caution {
+	display: block;
+	padding-bottom: var(--semantic-dimension-space-gap-small);
+}
+.pager {
+	column-gap: var(--semantic-dimension-space-gap-small);
+}
+.pager h2 {
+	font-weight: 600;
+}
+.about {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-block-end: var(--semantic-dimension-space-padding-large);
+}
+.about .signature {
+	margin-bottom: 0;
+	font-family: var(--semantic-font-family-code);
+}
+.example {
+	padding-block-end: var(--semantic-dimension-space-gap-small);
+}

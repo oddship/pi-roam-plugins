@@ -1,0 +1,22 @@
+GenUI (oddship.genui)
+
+Includes work from Generative UI for BB by ComicBit, licensed under the
+Apache License, Version 2.0 (see LICENSE-APACHE-2.0).
+Source: https://github.com/ComicBit/bb-plugin-genui/tree/f39bc20e6c33fa3ce3488529e3a8cff191324d52
+
+Included Apache-2.0 material:
+- The language compiler, evaluator, form formatter and dependencies in core/.
+- The Seat estimate example in registry.ts.
+- Pixel comparison and region routines in diffRegions.ts, excerpted from
+  ui/components/compare-logic.ts without view and grid helpers.
+
+Modifications for GenUI:
+- Added license headers to the engine sources and diffRegions.ts.
+- core/index.ts omits unused exports. core/catalog.ts accepts optional project
+  snapshots and describes offline views. core/validate.ts uses host wording.
+- core/evaluate.ts budgets expanded lists, nested visits and strings, and
+  checks joined length before allocation. core/scene.ts and core/evaluate.ts
+  bound expanded traversal, surface sampling and graphics counts.
+
+The Pi Roam adapter, React views and synthetic tile fixtures are original
+contributions under the repository's MIT license.

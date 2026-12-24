@@ -1,0 +1,256 @@
+/* SPDX-License-Identifier: MIT */
+.line {
+	display: flex;
+	gap: var(--small);
+	justify-content: space-between;
+	align-items: center;
+	flex-wrap: wrap;
+	overflow-wrap: anywhere;
+}
+.picture {
+	width: 100%;
+	aspect-ratio: 5/3;
+	display: block;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+.picture[data-aspect="square"] {
+	aspect-ratio: 1;
+}
+.picture[data-aspect="tall"] {
+	aspect-ratio: 3/4;
+}
+.preview {
+	text-align: center;
+}
+.preview .picture {
+	width: min(78%, 24rem);
+	margin: 0 auto var(--small);
+}
+.preview[data-large="true"] .picture {
+	width: 100%;
+}
+.thumbs {
+	display: grid;
+	gap: var(--small);
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+}
+.thumbs[data-cols="1"] {
+	grid-template-columns: 1fr;
+}
+.thumbs[data-cols="2"] {
+	grid-template-columns: repeat(2, 1fr);
+}
+.thumbs[data-cols="3"] {
+	grid-template-columns: repeat(3, 1fr);
+}
+@container (inline-size >= 30rem) {
+	.thumbs[data-cols="4"] {
+		grid-template-columns: repeat(4, 1fr);
+	}
+	.thumbs[data-cols="5"] {
+		grid-template-columns: repeat(5, 1fr);
+	}
+	.thumbs[data-cols="6"] {
+		grid-template-columns: repeat(6, 1fr);
+	}
+}
+.thumbs > div {
+	position: relative;
+}
+.thumbs button::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+}
+.thumbs small {
+	display: block;
+	overflow-wrap: anywhere;
+}
+.thumbs .picture {
+	margin-bottom: var(--small);
+}
+.plot {
+	position: relative;
+	margin: 1rem;
+	aspect-ratio: 5/3;
+	isolation: isolate;
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+.plot .picture {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+.pin {
+	position: absolute;
+	transform: translate(-50%, -50%);
+	background: var(--semantic-color-background-surface);
+	border-radius: 50%;
+	box-shadow:
+		0 0 0 2px var(--semantic-color-background-surface),
+		0 0 0 3px var(--semantic-color-text-primary);
+}
+.pin[data-active="true"],
+.pin:focus-within {
+	z-index: 1;
+	outline: 2px solid var(--semantic-color-text-information);
+	outline-offset: 3px;
+}
+.pin:focus-within {
+	z-index: 2;
+}
+.raster {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+.plot[data-local="true"] {
+	aspect-ratio: auto;
+}
+.code {
+	position: relative;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-block-size: 18rem;
+	overflow: auto;
+	margin: 0;
+	padding: var(--small);
+}
+.code mark {
+	color: var(--semantic-color-text-information);
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	font-weight: bold;
+}
+
+.picture {
+	height: auto;
+	object-fit: cover;
+}
+.results {
+	display: grid;
+	gap: var(--small);
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.results > div {
+	position: relative;
+	min-width: 0;
+}
+.results .line {
+	padding-top: 4px;
+}
+.thumbs > div button {
+	position: static;
+	max-width: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	color: var(--semantic-color-text-primary);
+}
+.thumbs > div:hover .picture {
+	outline: 2px solid var(--semantic-color-text-information);
+}
+.thumbs > div .picture {
+	margin-bottom: 4px;
+}
+.slideNav {
+	width: min(100%, 18rem);
+	margin-inline: auto;
+	font-variant-numeric: tabular-nums;
+}
+.slideNav .line > span,
+.pointDetail small,
+.entity small,
+.sources small,
+.ordinal {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+.pin button {
+	width: 1.75rem;
+	height: 1.75rem;
+	padding: 0;
+	border-radius: 50%;
+	font-weight: 600;
+}
+.pointDetail {
+	overflow-wrap: anywhere;
+}
+.pointDetail .line {
+	margin-block-end: 4px;
+}
+.sources {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.sources li {
+	display: grid;
+	grid-template-columns: 2.5em minmax(0, 1fr) auto;
+	gap: var(--small);
+	align-items: start;
+	padding-block: var(--small);
+	overflow-wrap: anywhere;
+}
+.sources li + li {
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+.ordinal {
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+.sources bdi,
+.sources small,
+.facts {
+	display: block;
+}
+.sources bdi {
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+.reference {
+	overflow-wrap: anywhere;
+}
+.reference > summary {
+	cursor: pointer;
+	padding-block: var(--small);
+	color: var(--semantic-color-text-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+.reference > summary:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+.entity,
+.fileLabel {
+	display: inline-flex;
+	vertical-align: middle;
+	align-items: center;
+	gap: var(--small);
+	width: calc(100% - 1.5rem);
+	color: var(--semantic-color-text-primary);
+	overflow-wrap: anywhere;
+}
+.entity .picture {
+	width: min(28%, 4rem);
+	aspect-ratio: 1;
+	flex: none;
+}
+.reference[open] .entity :is(.picture, .facts) {
+	display: none;
+}
+.fileLabel svg {
+	width: 1.1rem;
+	height: 1.1rem;
+	flex: none;
+}
+.fileLabel code {
+	font: var(--semantic-typography-ui-secondary);
+	font-family: var(--semantic-font-family-code);
+}
+.fileLabel code span {
+	color: var(--semantic-color-text-information);
+}
+.reference input[type="file"] {
+	display: block;
+	max-width: 100%;
+	margin-top: var(--small);
+}

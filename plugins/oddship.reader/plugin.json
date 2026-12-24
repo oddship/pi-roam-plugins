@@ -1,0 +1,7 @@
+{
+  "name": "oddship.reader",
+  "title": "Reader",
+  "description": "Follow RSS and Atom feeds in a shared reading inbox.",
+  "version": "0.1.0",
+  "icon": "menu_book"
+}

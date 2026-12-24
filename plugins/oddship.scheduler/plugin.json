@@ -1,0 +1,7 @@
+{
+  "name": "oddship.scheduler",
+  "title": "Scheduler",
+  "description": "Calendar schedules, reminders and conditional checks for Pi Roam sessions.",
+  "version": "0.2.0",
+  "icon": "history"
+}
