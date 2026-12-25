@@ -1,0 +1,11 @@
+{
+  "name": "oddship.dummie",
+  "version": "0.1.0",
+  "title": "Dummie",
+  "description": "Share scoped Dummie operations with people and session agents.",
+  "requires": [
+    "pi.secrets",
+    "pi.harness"
+  ],
+  "icon": "apps"
+}

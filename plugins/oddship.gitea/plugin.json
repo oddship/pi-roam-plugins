@@ -1,0 +1,11 @@
+{
+  "name": "oddship.gitea",
+  "version": "0.1.0",
+  "title": "Gitea",
+  "description": "Share scoped Gitea operations with people and session agents.",
+  "requires": [
+    "pi.secrets",
+    "pi.harness"
+  ],
+  "icon": "apps"
+}

@@ -1,12 +1,27 @@
 # pi-roam-plugins
 
-Three independent plugins for Pi Roam. Install just the ones you want.
+Independent plugins for Pi Roam. Install just the ones you want.
 
 | Plugin | Version | What you can do |
 | --- | --- | --- |
 | [Reader](plugins/oddship.reader/) | 0.1.0 | Follow RSS and Atom feeds, save a search and ask Pi to summarize unread articles. |
 | [Scheduler](plugins/oddship.scheduler/) | 0.2.0 | Set a reminder for a session or wake its agent when a trusted local check changes. |
 | [GenUI](plugins/oddship.genui/) | 0.1.0 | Explore interactive examples in the gallery and try forms, charts and diagrams in chat. |
+
+## Connectors
+
+Each connector (v0.1.0) gives access to one resource. Start with a personal grant and **summary** only. Sharing and session-agent access are separate choices. Comment requests require the Pi owner’s approval each time. None of these plugins can push code.
+
+| Connector | Scope | Operations |
+| --- | --- | --- |
+| [BureauCat](plugins/oddship.bureaucat/) | Project | Read tasks, subtasks and comments; request a comment |
+| [Dummie](plugins/oddship.dummie/) | VM | Read status, integrations and network activity |
+| [Gitea](plugins/oddship.gitea/) | Repository | Read issues, pull requests and reviews; request a comment |
+| [GitHub](plugins/oddship.github/) | Repository | Read issues, pull requests, reviews and workflow status; request a comment |
+| [GitLab](plugins/oddship.gitlab/) | Project | Read pipelines, issues and merge requests; request a comment |
+| [LogChef](plugins/oddship.logchef/) | Team and source | Inspect schema and count recent events |
+| [Mattermost](plugins/oddship.mattermost/) | Channel | Read messages and pins |
+| [Nomad](plugins/oddship.nomad/) | Namespace and job | Inspect task groups, deployments and allocations |
 
 ## Install from a checkout
 

@@ -1,0 +1,11 @@
+{
+  "name": "oddship.github",
+  "version": "0.1.0",
+  "title": "GitHub",
+  "description": "Share scoped GitHub operations with people and session agents.",
+  "requires": [
+    "pi.secrets",
+    "pi.harness"
+  ],
+  "icon": "apps"
+}

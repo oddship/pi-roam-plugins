@@ -1,0 +1,24 @@
+.pane {
+  box-sizing: border-box;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  height: 100%;
+  padding: 12px;
+}
+.body, .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.body { max-width: 680px; margin-inline: auto; gap: 10px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.output { min-width: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.number {
+  min-width: 0;
+  padding: 6px;
+  border-radius: 4px;
+  border: 1px solid var(--semantic-color-border-primary);
+  color: var(--semantic-color-text-primary);
+  background: var(--semantic-color-background-surface);
+  font: inherit;
+}

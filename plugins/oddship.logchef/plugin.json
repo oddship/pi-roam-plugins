@@ -1,0 +1,11 @@
+{
+  "name": "oddship.logchef",
+  "version": "0.1.0",
+  "title": "LogChef",
+  "description": "Share scoped LogChef operations with people and session agents.",
+  "requires": [
+    "pi.secrets",
+    "pi.harness"
+  ],
+  "icon": "apps"
+}

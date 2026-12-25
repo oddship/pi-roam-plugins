@@ -1,0 +1,11 @@
+{
+  "name": "oddship.gitlab",
+  "version": "0.1.0",
+  "title": "GitLab",
+  "description": "Share scoped GitLab operations with people and session agents.",
+  "requires": [
+    "pi.secrets",
+    "pi.harness"
+  ],
+  "icon": "apps"
+}

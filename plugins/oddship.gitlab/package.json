@@ -1,0 +1,27 @@
+{
+  "name": "oddship.gitlab",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "chord": {
+    "plugins": [
+      "."
+    ]
+  },
+  "scripts": {
+    "check": "tsc --noEmit && pi-roam plugin check .",
+    "test": "node --import @earendil-works/pi-roam/v1/testing/register check.mjs && node --test provider.test.mjs"
+  },
+  "peerDependencies": {
+    "@earendil-works/elanor-react": "^0.3.0",
+    "@earendil-works/pi-roam": "^1.10",
+    "react": "^19.2.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-roam": "~1.10",
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.2.0",
+    "typescript": "~5.9.3"
+  },
+  "license": "MIT"
+}
