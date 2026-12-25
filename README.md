@@ -23,3 +23,11 @@ Read the [security notes](SECURITY.md) before enabling plugins in a shared works
 ## License and acknowledgements
 
 Original work is available under the [MIT License](LICENSE). GenUI incorporates work from [ComicBit’s Generative UI for BB](https://github.com/ComicBit/bb-plugin-genui). Those portions remain under [Apache-2.0](plugins/oddship.genui/LICENSE-APACHE-2.0). See the [GenUI notice](plugins/oddship.genui/NOTICE) for attribution and changes.
+
+## Contributor skill
+
+The optional [pi-roam-native-ui](.agents/skills/pi-roam-native-ui/SKILL.md) skill helps you design and review Pi Roam plugin views. With project skills enabled, try this from the checkout or a plugin folder:
+
+> @pi-roam-native-ui Review the feed list at phone width. Can I reach every action with the keyboard and return to the same article?
+
+To use the skill in another project, copy `.agents/skills/pi-roam-native-ui/` into that project’s `.agents/skills/` directory, including both files in `references/`.
