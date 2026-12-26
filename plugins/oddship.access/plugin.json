@@ -1,0 +1,12 @@
+{
+  "name": "oddship.access",
+  "version": "0.1.0",
+  "title": "Connector access",
+  "description": "Review session requests for scoped connector operations.",
+  "requires": [
+    "pi.harness",
+    "pi.transcript",
+    "pi.sessions"
+  ],
+  "icon": "apps"
+}

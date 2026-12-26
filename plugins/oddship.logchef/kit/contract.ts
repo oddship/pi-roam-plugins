@@ -33,6 +33,9 @@ export const Grant = obj({
   operations: arr(str({ max: 60 }), { max: 64 }),
   shared: bool(),
   agents: bool(),
+  // Absent on legacy grants. Never infer requestability from sharing alone.
+  requests: opt(bool()),
+  direct: opt(bool()),
   expires: int(),
 });
 export type Grant = Static<typeof Grant>;
@@ -48,7 +51,7 @@ export const labels = app.messages({
 });
 export const Kind = app.thing('access', {
   implements: AgentTools,
-  version: 1,
+  version: 2,
   override: true,
   placeAtLeast: admin,
   make: { atLeast: admin },
@@ -70,7 +73,7 @@ export const Kind = app.thing('access', {
   },
 });
 export const Manage = app.remote('manage', {
-  version: 3,
+  version: 4,
   state: { limits: obj({ managed: bool(), origin: str(), operations: arr(str()) }) },
   params: {},
   admission: obj({}),

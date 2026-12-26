@@ -29,6 +29,10 @@ Review and apply the plugin in Pi Roam. No other connector is required. The test
 2. Verify the HTTPS origin before entering a least-privilege token. Use the origin only, with no path or trailing slash. Restrict server egress independently. Saving contacts the service to check identity, not resource access or account type.
 3. Select the scope, operations and expiry. Save, open the connector and run **summary**. Leave unused fields blank. Tokens are stored through Pi Secrets.
 
+## Optional session requests
+
+With **Connector access** (`oddship.access`), a shared service account can enable **Let agents request session access** instead of standing agent access. This reveals scope and operation names to eligible session agents. The owner must approve each session. Approvals include automation and subagents, expire within an hour and can be revoked in chat. Existing grants do not opt in automatically.
+
 ## Who can use it?
 
 - Personal access is owner-only. To share, use a dedicated service account and check Pi’s inherited membership and groups. Viewers can see shared grant metadata. Participants with Use permission can run selected operations. Configure at the original placement; moving requires reconfiguration.

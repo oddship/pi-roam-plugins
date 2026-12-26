@@ -10,7 +10,9 @@ Independent plugins for Pi Roam. Install just the ones you want.
 
 ## Connectors
 
-Each connector (v0.1.1) gives access to one resource. Start with a personal grant and **summary** only. Sharing and session-agent access are separate choices. When enabled for agents, the connector adds instructions for the allowed operations to the session prompt. Comment requests require the Pi owner’s approval each time. None of these plugins can push code.
+[Connector access](plugins/oddship.access/) (v0.1.0) adds optional, time-limited session requests and owner review in chat.
+
+Each connector (v0.2.0) gives access to one resource. Start with a personal grant and **summary** only. Sharing and session-agent access are separate choices. When enabled for agents, the connector adds instructions for the allowed operations to the session prompt. Comments need approval each time unless the owner explicitly enables and approves a direct-write session on an unmanaged connector. None of these plugins can push code.
 
 | Connector | Scope | Operations |
 | --- | --- | --- |

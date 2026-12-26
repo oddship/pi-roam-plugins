@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.0]
+
+- Support opt-in, scoped session requests through Connector access. Existing grants are unchanged.
+
 ## [0.1.1]
 
 - Show session agents how to use the connector and which operations their active grant allows.

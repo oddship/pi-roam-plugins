@@ -30,15 +30,21 @@ Review and apply the plugin in Pi Roam. No other connector is required. The test
 2. Verify the HTTPS origin before entering a least-privilege token. Use the origin only, with no path or trailing slash. Restrict server egress independently. Saving contacts the service to check identity, not resource access or account type.
 3. Select the scope, operations and expiry. Save, open the connector and run **summary**. Leave unused fields blank. Tokens are stored through Pi Secrets.
 
+## Optional session requests
+
+With **Connector access** (`oddship.access`), a shared service account can enable **Let agents request session access** instead of standing agent access. This reveals scope and operation names to eligible session agents. The owner must approve each session. Approvals include automation and subagents, expire within an hour and can be revoked in chat. Existing grants do not opt in automatically.
+
 ## Who can use it?
 
 - Personal access is owner-only. To share, use a dedicated service account and check Pi’s inherited membership and groups. Viewers can see shared grant metadata. Participants with Use permission can run selected operations. Configure at the original placement; moving requires reconfiguration.
 - Session agents need separate opt-in and Use permission. Automation can run too. Anyone who can prompt a session can influence its agent. Transcript readers can see results. Treat remote content as untrusted.
 - Only the Pi owner can configure or revoke. Disconnect before uninstalling and revoke the token at the provider too. Revocation cannot recall dispatched operations or erase earlier results.
 
-## Comments require owner approval
+## Comment approval
 
-Requesting a comment does not post it. Pending inputs are stored locally outside the vault. Never put secrets in them. In the requesting workspace, the Pi owner must review the requester, account, destination, item and full text and approve the request within five minutes. Each request can be used only once. Changing or revoking the grant clears outstanding requests.
+By default, requesting a comment does not post it. An independent connector may opt in to **Allow requests for direct writes**. Only a separate **Allow direct writes** approval in chat permits repeated comments without per-comment review for that session. Managed connectors cannot opt in.
+
+For individually reviewed comments: Pending inputs are stored locally outside the vault. Never put secrets in them. In the requesting workspace, the Pi owner must review the requester, account, destination, item and full text and approve the request within five minutes. Each request can be used only once. Changing or revoking the grant clears outstanding requests.
 
 A timeout or other error can occur **after** the provider accepts a comment. The audit records attempts and decisions, not delivery. Check the provider before submitting another request.
 

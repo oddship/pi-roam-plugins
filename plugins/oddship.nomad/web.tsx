@@ -44,10 +44,10 @@ function Summary({ grant }: { grant: Grant }) {
   return <div>
     <strong>{accountLabel(grant)} · {grant.scope}</strong>
     <div>{grant.origin}</div>
-    <div>{audience(grant.shared, grant.agents)}</div>
+    <div>{grant.requests ? 'Shared · Agents need session approval.' : audience(grant.shared, grant.agents)}</div>
     {!grant.operations.length && <RowNote>Policy or placement changed. Access suspended. Ask the owner to reconfigure or revoke it.</RowNote>}
     <div>{grant.operations.join(', ')} · {grant.expires ? `Expires ${new Date(grant.expires).toLocaleString()}` : 'Until revoked'}</div>
-    {allowsWrites(grant.operations) && <div>{approval}</div>}
+    {allowsWrites(grant.operations) && <div>{grant.direct ? 'Approved direct sessions can write without further review.' : approval}</div>}
   </div>;
 }
 
@@ -91,12 +91,16 @@ function Editor({ workspace, thing, held, remote }: SettingsProps & { remote: He
     report('');
     share(false);
     allow(false);
+    request(false);
+    direct(false);
     choose(operations.filter(id => !provider.operations[id]?.write));
     setOrigin(result.value.origin);
     link(result.value);
   }
   const [scope, setScope] = useState(current.scope);
   const [shared, share] = useState(current.shared);
+  const [requests, request] = useState(!!current.requests);
+  const [immediate, direct] = useState(!!current.direct && !limits.managed);
   const [agents, allow] = useState(current.agents);
   const [operations, choose] = useState(current.operations);
   const [duration, select] = useState(current.identity ? 'keep' : '60');
@@ -119,7 +123,8 @@ function Editor({ workspace, thing, held, remote }: SettingsProps & { remote: He
     if (!operations.length) return report('Select at least one operation.');
     if (expires && expires <= Date.now()) return report('Choose a new duration.');
     if (password.current) password.current.value = '';
-    const grant = { revision, identity: '', origin: origin.trim(), scope: scope.trim(), operations, shared, agents: shared && agents, expires };
+    const grant = { revision, identity: '', origin: origin.trim(), scope: scope.trim(), operations, shared, agents: shared && agents, expires,
+      requests: shared && requests, direct: shared && requests && immediate && !limits.managed && allowsWrites(operations) };
     const result = await action.run(ctx => saved ? remote.plain.link({ workspace, thing, grant, generation: saved.generation },ctx) : remote.plain.configure({ workspace, thing, grant, token: token! }, ctx));
     report(result.kind === 'done' ? 'Access saved.' : 'Could not save. Verify the origin, token and permissions.');
   }
@@ -147,20 +152,22 @@ function Editor({ workspace, thing, held, remote }: SettingsProps & { remote: He
     <Field label={provider.resource}><Input aria-label={provider.resource} disabled={busy} value={scope} maxLength={200} onChange={e => setScope(e.target.value)} /></Field>
     <RowList>
       {!saved && <CheckRow label="Share a service account" description="Use a dedicated service token. Shared account details may include an email address." disabled={busy} checked={shared}
-        onChange={next => { share(next); allow(false); if (password.current) password.current.value = ''; }} />}
-      {shared && <CheckRow label="Allow session agents" description="Includes automation. Results can appear in shared transcripts." checked={agents} disabled={busy} onChange={allow} />}
+        onChange={next => { share(next); allow(false); request(false); direct(false); if (password.current) password.current.value = ''; }} />}
+      {shared && <CheckRow label="Allow session agents" description="Includes automation. Results can appear in shared transcripts." checked={agents} disabled={busy} onChange={next => {allow(next); request(false); direct(false);}} />}
+      {shared && !agents && <CheckRow label="Let agents request session access" description="Requires Connector access. Agents can see scope and operations. The Pi owner must approve each session." checked={requests} disabled={busy} onChange={next => {request(next); direct(false);}} />}
+      {shared && requests && !limits.managed && allowsWrites(operations) && <CheckRow label="Allow requests for direct writes" description="If separately approved, session agents can write without review of each change." checked={immediate} disabled={busy} onChange={direct} />}
       <PickRow label="Duration" value={duration} onPick={value => { if (!busy) select(value); }} options={[
         ...(current.identity ? [{ value: 'keep', label: 'Keep current expiry' }] : []),
         { value: '60', label: '1 hour' }, { value: '480', label: '8 hours' }, { value: '0', label: 'Until revoked' },
       ]} />
     </RowList>
-    <RowNote>{audience(shared, agents)}</RowNote>
+    <RowNote>{requests ? 'Shared · Approval includes automation and subagents. Results can appear in shared transcripts.' : audience(shared, agents)}</RowNote>
     <RowHeading>Allowed operations</RowHeading>
     <RowList>{Object.entries(provider.operations).filter(([id,op]) => limits.operations.includes(id) && !(saved && op.write)).map(([id, op]) =>
       <CheckRow key={id} label={id} description={`${op.write ? 'Write · ' : ''}${op.sensitive ? 'Sensitive · ' : ''}${op.description}`}
         disabled={busy} checked={operations.includes(id)} onChange={on => choose(on ? [...operations, id] : operations.filter(x => x !== id))} />
     )}</RowList>
-    {allowsWrites(operations) && <RowNote>{approval} {pendingStorage}</RowNote>}
+    {allowsWrites(operations) && <RowNote>{requests && immediate ? 'Direct session approval permits repeated writes.' : approval} {pendingStorage}</RowNote>}
     {!saved && <Field label="Token"><Input key={origin} type="password" ref={password} autoComplete="off" disabled={busy} maxLength={4096} /></Field>}
     <Actions><Button hierarchy="primary" disabled={busy} onClick={() => save(false)}>Save access</Button></Actions>
   </>;

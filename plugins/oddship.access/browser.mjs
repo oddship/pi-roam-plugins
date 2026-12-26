@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MIT
+// Run in the multi-plugin checkout, using the testing preload and an isolated browser.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/pi-roam/v1';
+import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions';
+import {
+  callAnswer,
+  TEST_MODEL_PROVIDER,
+  testModelProvider,
+  targetPath,
+  thingsStore,
+  openPage,
+  owner,
+  DESKTOP,
+  PHONE,
+} from '@earendil-works/pi-roam/v1/testing';
+import { Kind, Manage } from '../oddship.github/kit/contract.ts';
+import { Owner } from './plugin.ts';
+
+const page = await openPage(
+  { plugins: ['.', '../oddship.github', TEST_MODEL_PROVIDER], viewport: DESKTOP, as: owner },
+  ctx,
+);
+const { server, browser: b, as } = page;
+const wait = async (expr) => {
+  for (let i = 0; i < 150; i++) {
+    if (await b.evaluate(`Boolean(${expr})`)) return;
+    await sleep(100);
+  }
+  assert.fail(`${expr}: ${await b.evaluate('document.body.innerText')}`);
+};
+async function click(label) {
+  const button = `[...document.querySelectorAll('button:enabled')].find(el=>el.getClientRects().length && (el.innerText.trim()===${JSON.stringify(label)} || el.ariaLabel===${JSON.stringify(label)}))`;
+  await wait(button);
+  await b.evaluate(`(${button}).click()`);
+}
+const original = globalThis.fetch;
+try {
+  const client = await server.client(as, ctx);
+  const db = await thingsStore(server.host, ctx);
+  const by = { kind: 'person', person: as.person };
+  const scope = 'team/project';
+  const input = {
+    service: 'GitHub',
+    scope,
+    mode: 'write',
+    operations: ['summary', 'comment'],
+    reason: 'Post a review on the requested issue',
+  };
+  const provider = await testModelProvider(
+    server,
+    {
+      workspace: db.pi,
+      by: as,
+      script: [
+        callAnswer('codemode', {
+          code: `return await tools.oddship__access__connectors__request_access(${JSON.stringify(input)})`,
+        }),
+        'Please review the request.',
+        'Approval received.',
+      ],
+    },
+    ctx,
+  );
+  const workspace = await db.makeWorkspace(
+    {
+      workspace: db.pi,
+      kind: SessionWorkspace.name,
+      by,
+      name: 'Access test',
+      input: { model: { provider, model: 'faux-1', thinking: 'off' }, location: null },
+    },
+    ctx,
+  );
+  const thing = await db.make({ kind: Kind.name, workspace, name: 'GitHub', input: {}, by }, ctx);
+  let calls = 0;
+  globalThis.fetch = async (url, ...args) => {
+    if (!String(url).startsWith('https://api.github.com/')) return original(url, ...args);
+    calls++;
+    assert.equal(url, 'https://api.github.com/user');
+    return Response.json({ login: 'fixture' });
+  };
+  await client.root(async (root) => {
+    const manager = await root.get(Manage, {});
+    await manager.configure(
+      {
+        workspace,
+        thing,
+        token: randomUUID(),
+        grant: {
+          revision: '',
+          scope,
+          identity: '',
+          origin: 'https://api.github.com',
+          shared: true,
+          agents: false,
+          requests: true,
+          direct: true,
+          expires: 0,
+          operations: input.operations,
+        },
+      },
+      root,
+    );
+  }, ctx);
+  await page.open(
+    targetPath([db.pi, workspace], { kind: 'workspace', workspace }, { kind: 'app', app: 'pi.coding.app' }),
+  );
+  await wait(`document.querySelector('[contenteditable=true]')`);
+  await b.click('[contenteditable=true]');
+  await b.call('Input.insertText', { text: 'Request direct comment access' });
+  await click('Send');
+  await wait(`document.body.innerText.includes('Allow direct writes')`);
+  const ticket = () => client.root(async (root) => (await root.get(Owner, { workspace })).tickets.value[0], ctx);
+  assert.equal((await ticket()).active, false);
+  for (const [size, theme] of [
+    [DESKTOP, 'light'],
+    [PHONE, 'dark'],
+  ]) {
+    await b.size(size);
+    await b.colorScheme(theme);
+    await sleep(300);
+    await b.evaluate(`document.querySelector('[data-access-review]').scrollIntoView({block:'center'})`);
+    assert.ok(
+      await b.evaluate(
+        `(() => {const el=document.querySelector('[data-access-review]'); return el.scrollWidth<=el.clientWidth+1;})()`,
+      ),
+    );
+    if (process.env.PI_ROAM_SHOTS) await b.screenshot(`${process.env.PI_ROAM_SHOTS}/broker-${theme}.png`);
+  }
+  await click('Allow direct writes');
+  await wait(`document.body.innerText.includes('Revoke session access')`);
+  assert.equal((await ticket()).mode, 'write');
+  assert.equal((await ticket()).active, true);
+  await wait(`document.body.innerText.includes('Approval received.')`);
+  await click('Revoke session access');
+  await wait(`document.body.innerText.includes('Request closed')`);
+  assert.equal(await ticket(), undefined);
+  assert.equal(calls, 1);
+  assert.deepEqual(b.errors, []);
+  assert.deepEqual(server.errors, []);
+  console.log('Connector request, prefill, confirmation and revocation passed');
+} catch (e) {
+  console.error(b.errors, server.errors);
+  throw e;
+} finally {
+  globalThis.fetch = original;
+  await page.close(ctx);
+}

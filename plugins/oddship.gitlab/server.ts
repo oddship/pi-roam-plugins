@@ -8,18 +8,22 @@ import {
   defineFacet,
   forbidden,
   method,
+  opt,
   obj,
   str,
+  sessionOf,
   ThingId,
   WorkspaceId,
   type Ctx,
   type IdOf,
   type PiRoamPrincipal,
+  type PersonId,
   type Static,
 } from '@earendil-works/pi-roam/v1';
 import {
   admitOwner,
   ServerCommands,
+  type ServerCommand,
   callerKey,
   Gives,
   givesTo,
@@ -51,16 +55,22 @@ const State = obj({
   home: WorkspaceId,
   secret: str(),
   audit: arr(str()),
-  queue: arr(obj({ ticket: Ticket, workspace: WorkspaceId, actor: CallerKey })),
+  queue: arr(obj({ ticket: Ticket, workspace: WorkspaceId, actor: CallerKey, lease: opt(str()) })),
 });
 type State = Static<typeof State>;
 const binding = app.thingValue(Kind, 'binding-state', {
-  version: 1,
+  version: 2,
   schema: State,
+  migrate(old, from) {
+    if (from !== 1) throw Error('Unsupported connector binding version');
+    // All v2 additions are optional. Preserve account, grant, review queue and audit;
+    // missing request and direct-write flags remain off. Chord validates the result.
+    return old as State;
+  },
   empty: { owner: '', home: PI_WORKSPACE, grant: blank, secret: '', audit: [], queue: [] },
 });
 const access = app.local('binding', {
-  version: 1,
+  version: 2,
   params: { thing: ThingId },
   members: {
     current: State,
@@ -105,7 +115,31 @@ function current(commands: ReadonlyMap<string, import('@earendil-works/pi-roam/v
   }
 }
 export default defineFacet((host, facet) => {
-  facet.contribute(ServerCommands, adapterInfo(source));
+  const adapter = {
+    ...adapterInfo(source), accessVersion: 1, kind: Kind.name,
+    async offer(ctx: Context, thing: ThingId, owner: PersonId, workspace: WorkspaceId, commands: ReadonlyMap<string, ServerCommand>) {
+      const saved = await ctx.get(access, { thing });
+      const row = saved.current.value;
+      const g = displayGrant(row.grant);
+      if (row.owner !== owner || !row.secret || row.secret.startsWith(linked) || !g.shared ||
+          !g.requests || g.agents || !live(g)) return;
+      const policy = current(commands);
+      if (!policy.provider || !matches(policy, g.revision) || !policy.provider.valid(g.scope)) return;
+      const home = await ctx.get(Gives, { workspace: row.home, callerKey: callerKeyOf({ kind: 'person', person: owner }) });
+      if (!effective(home.answers.value, thing, 'manage')) return;
+      const agent = await ctx.get(Gives, { workspace, callerKey: callerKeyOf({ kind: 'agent', session: sessionOf(workspace) }) });
+      const depth = agent.answers.value[thing]?.depth;
+      if (!effective(agent.answers.value, thing, 'use') || (workspace === row.home ? depth !== 0 : !depth)) return;
+      if (home.answers.value[thing]?.depth !== 0 || saved.current.value.grant.revision !== g.revision) return;
+      const { scope, origin, identity, revision, expires } = g;
+      return { service: source.name, thing, scope, origin, identity, revision, expires,
+        direct: !!g.direct && !policy.managed,
+        reads: g.operations.filter(k => Object.hasOwn(source.operations,k) && !source.operations[k].write),
+        writes: g.operations.filter(k => Object.hasOwn(source.operations,k) && source.operations[k].write),
+      };
+    },
+  };
+  facet.contribute(ServerCommands, adapter);
   host.serve(access, ({ thing }, self) => {
     const saved = binding.at(self, thing as IdOf<typeof Kind>);
     return {
@@ -163,7 +197,9 @@ export default defineFacet((host, facet) => {
               !provider ||
               !provider.valid(grant.scope) ||
               !live(grant) ||
-              (!grant.shared && grant.agents) ||
+              (!grant.shared && (grant.agents || grant.requests)) ||
+              (grant.requests && grant.agents) ||
+              (grant.direct && (!grant.requests || !!key || !grant.operations.some(k => provider.operations[k]?.write))) ||
               !grant.operations.length ||
               new Set(grant.operations).size !== grant.operations.length ||
               !grant.operations.every((key) => Object.hasOwn(provider.operations, key))
@@ -238,14 +274,32 @@ export default defineFacet((host, facet) => {
       const secrets = self.get(Secrets, {});
       const things = self.get(Things, {});
       const owns = (row: State) => caller.kind === 'person' && caller.person === row.owner;
+      // The optional broker can narrow an explicitly requestable grant only.
+      // Resolve the lease again at dispatch, never from a worker-supplied mode.
+      type Bridge = {
+        protocol: number;
+        watch(session: WorkspaceId, update: () => void): () => void;
+        lease(session: WorkspaceId, thing: ThingId, revision: string):
+          { id: string; operations: string[]; expires: number; mode: string } | undefined;
+      };
+      const bridge = () => {
+        const entry = table.value.get('oddship-session-access') as unknown as Bridge | undefined;
+        return entry?.protocol === 1 ? entry : undefined;
+      };
+      const lease = (row: State) => row.grant.requests && row.grant.shared && !row.grant.agents &&
+        !row.secret.startsWith(linked) ? bridge()?.lease(workspace, thing, row.grant.revision) : undefined;
+      const refreshed = self.writable(0);
+      if (caller.kind === 'agent' || caller.kind === 'person') {
+        self.open(async () => bridge()?.watch(workspace, () => refreshed.set(refreshed.value + 1)), stop => stop?.());
+      }
       const visible = (row: State) =>
         owns(row) ||
         (row.grant.shared &&
-          (caller.kind === 'person' || (caller.kind === 'agent' && caller.session === workspace && row.grant.agents)));
+          (caller.kind === 'person' || (caller.kind === 'agent' && caller.session === workspace && (row.grant.agents || !!lease(row)))));
       // The current workspace may inherit this connector. Its answer gives
       // depth but not the placement ID. Watch the owner's answer at the
       // original home, never accepting a result for a different revision.
-      const inherited = self.derive([saved.value], ([row]) =>
+      const inherited = self.derive([saved.value, refreshed, table], ([row]) =>
         row.secret && row.home !== workspace && visible(row) ? row.grant.revision : '',
       );
       const confirmed = self.writable('');
@@ -303,6 +357,11 @@ export default defineFacet((host, facet) => {
         )
           deny();
         const operation = provider.operations[input.operation];
+        const session = caller.kind === 'agent' || review?.lease ? lease(row) : undefined;
+        if (caller.kind === 'agent' && !g.agents && !session) deny();
+        if (review?.lease && review.lease !== session?.id) deny();
+        if (session && (!session.operations.includes(input.operation) || (operation.write && session.mode === 'read'))) deny();
+        const direct = !review && session?.mode === 'write' && g.direct && !currentPolicy.managed && !operation.sensitive;
         const personal = row.secret.startsWith(linked);
         if (personal && (!owns(row) || g.shared || g.agents || operation.write || !currentPolicy.plugin)) deny();
         const requester = review?.actor ?? actor;
@@ -317,8 +376,9 @@ export default defineFacet((host, facet) => {
             table.value !== snapshot ||
             ctx.abortSignal?.aborted ||
             row.owner !== owner ||
-            revision !== g.revision ||
-            saved.value.value.grant.revision !== revision ||
+            revision !== (session && !review ? session.id : g.revision) ||
+            (session && lease(row)?.id !== session.id) ||
+            saved.value.value.grant.revision !== g.revision ||
             !live(g) ||
             home.answers.value[thing]?.depth !== 0 ||
             !placed.value ||
@@ -337,24 +397,24 @@ export default defineFacet((host, facet) => {
           }
         })();
         const log = `${requester} ${workspace} ${input.operation} ${g.scope}`;
-        if (operation.write && !review) {
-          const ticket = { id: randomUUID(), requester, expires: Date.now() + 300000, input };
+        if (operation.write && !review && !direct) {
+          const ticket = { id: randomUUID(), requester, expires: Math.min(session?.expires ?? Infinity, Date.now() + 300000), input };
           await saved.update((current) => {
             check();
-            if (current.grant.revision !== revision) deny();
+            if (current.grant.revision !== g.revision) deny();
             current.queue = current.queue.filter((r) => r.ticket.expires > Date.now());
             if (current.queue.length >= 20) deny();
-            current.queue.push({ workspace, actor, ticket });
+            current.queue.push({ workspace, actor, ticket, ...(session && { lease: session.id }) });
             record(current, `Requested ${log}`);
             return current;
           }, ctx);
-          return 'Pending owner approval in this workspace for five minutes.';
+          return session ? 'Pending owner approval for up to five minutes while session access is active.' : 'Pending owner approval in this workspace for five minutes.';
         }
         if (review && !operation.write) deny();
         const token = personal ? null : await secrets.get({ thing, token: row.secret }, ctx);
         await saved.update((current) => {
           check();
-          if (current.grant.revision !== revision) deny();
+          if (current.grant.revision !== g.revision) deny();
           record(current, `Attempt ${log}`);
           return current;
         }, ctx);
@@ -413,18 +473,24 @@ export default defineFacet((host, facet) => {
       }
       return {
         grant: () =>
-          self.derive([saved.value, wake, table, placed], ([row, , entries, atHome]) => {
+          self.derive([saved.value, wake, table, placed, refreshed], ([row, , entries, atHome]) => {
             if (!visible(row) || (!owns(row) && !live(row.grant))) return blank;
             const grant = displayGrant(row.grant);
-            if (!row.secret || (atHome && matches(current(entries), grant.revision))) return grant;
+            if (!row.secret || (atHome && matches(current(entries), grant.revision))) {
+              const session = caller.kind === 'agent' ? lease(row) : undefined;
+              if (!session) return caller.kind === 'agent' && !grant.agents ? blank : grant;
+              return { ...grant, agents: true, revision: session.id, expires: session.expires,
+                direct: session.mode === 'write' && !!grant.direct && !current(entries).managed,
+                operations: grant.operations.filter(k => session.operations.includes(k)) };
+            }
             // The owner needs the revision to revoke or replace suspended access.
             return owns(row) ? { ...grant, operations: [] } : blank;
           }),
         audit: () => self.derive([saved.value], ([row]) => (owns(row) ? row.audit : [])),
         pending: () =>
-          self.derive([saved.value, table, placed], ([row, entries, atHome]) =>
+          self.derive([saved.value, table, placed, refreshed], ([row, entries, atHome]) =>
             atHome && owns(row) && matches(current(entries), row.grant.revision)
-              ? row.queue.filter((q) => q.workspace === workspace && q.ticket.expires > Date.now()).map((q) => q.ticket)
+              ? row.queue.filter((q) => q.workspace === workspace && q.ticket.expires > Date.now() && (!q.lease || lease(row)?.id === q.lease)).map((q) => q.ticket)
               : [],
           ),
         run: ({ revision, input }, ctx) => execute(ctx, revision, input),
