@@ -18,6 +18,7 @@ import { Glyph } from "./Content.tsx";
 import { CopyButton } from "./ui.tsx";
 import { validateValue } from "./engine.ts";
 import { Fragment, type ReactNode } from "react";
+import { Include } from "./Replies.tsx";
 import { formMessage } from "./core/form.ts";
 import type { Action, Binding, Scalar, UiNode, UiState, Value } from "./core/types.ts";
 import css from "./views.module.css";
@@ -344,6 +345,7 @@ function ActionButton({ p, controls, message }: { p: Props; controls: Controls; 
 				{!add && !!p.icon && <Glyph name={text(p.icon)} />}
 				{add ? "Add to reply" : text(p.label)}
 			</Button>
+			{add && !set && <Include text={reply} />}
 		</Stack>
 	);
 }

@@ -8,6 +8,8 @@ const result = await build({
 	stdin: {
 		contents: `
 export * from './engine.ts';
+export * from "./author.ts";
+export * from "./reviews.ts";
 export * from './registry.ts';
 export * from './specimens.ts';
 export {formMessage} from './core/form.ts';`,
@@ -18,7 +20,7 @@ export {formMessage} from './core/form.ts';`,
 	format: "esm",
 	write: false,
 });
-const { prepare, renderTree, validateState, examples, registry, specimens, formMessage } = await import(
+const { decision, plan, validateBlock, reference, prepare, renderTree, validateState, examples, registry, specimens, formMessage } = await import(
 	"data:text/javascript;base64," + Buffer.from(result.outputFiles[0].contents).toString("base64")
 );
 function run(source, patch = {}) {
@@ -119,4 +121,66 @@ test("synthetic tile samples have deterministic changed regions", async () => {
 	assert.equal(formatPixelShare(diff.changed, diff.total), "2%");
 	assert.equal(changedRegions(diff.mask, width, height).regions.length, 2);
 	assert.equal(tileSample("unknown"), null);
+});
+
+test("authoring guide and catalog examples validate and round-trip as one ui block", () => {
+	const guide = reference();
+	for (const name of Object.keys(registry)) assert.ok(guide.includes(`${name}(`));
+	assert.ok(guide.includes("Set(") && guide.includes("fmt("));
+	const sample = guide.split("```ui\n")[1].split("\n```")[0];
+	for (const source of [sample, '$n = 2\nStepper($n, 1, 10)\nMetric("Total", fmt(5 * $n))', ...Object.values(examples)]) {
+		assert.deepEqual(validateBlock(source), { ok: true, fence: `\`\`\`ui\n${source}\n\`\`\`` });
+	}
+});
+
+test("authoring rejects invalid, data-dependent, over-budget and fence-breaking blocks", () => {
+	for (const source of ["", "Card(", "Unknown()", 'Json(Load("sample.json"))', " ".repeat(20001),
+		'range(0, 300).map(i => Text(fmt(i)))', 'Text("ok")\r  ```\rText("outside")', 'Text("\0")']) {
+		const result = validateBlock(source);
+		assert.equal(result.ok, false);
+		assert.ok(result.error.length > 0 && result.error.length <= 1500);
+		assert.ok(!("fence" in result));
+	}
+});
+
+function reviewReply(result, patch = {}) {
+	assert.ok(result.ok, result.error);
+	const [card] = run(result.fence.slice(6, -4), patch);
+	const button = card.props.children.find(n => n.type === "Button" && n.props.action[0].type === "send");
+	return button?.props.action[0].text;
+}
+
+test("decisions require an answer, accept deferrals alone and combine notes", () => {
+	const result = decision({ title: "Report", questions: [
+		{ prompt: "When?", options: ["Now", "Tomorrow"], recommendation: { option: "Now", reason: "Fresh data" } },
+		{ prompt: "Formats?", options: ["CSV", "JSON"], multiple: true },
+	] });
+	assert.equal(reviewReply(result, { q1: ["CSV"] }), undefined);
+	assert.equal(reviewReply(result, { q0: "Now", q1: ["CSV", "Decide later"] }), undefined);
+	assert.equal(reviewReply(result, { note0: "Friday", q1: ["Need more information"] }),
+		"Decisions: Report\n1. When? Friday\n2. Formats? Need more information");
+	assert.equal(reviewReply(result, { q0: "Tomorrow", note0: "at noon", q1: ["CSV", "JSON"] }),
+		"Decisions: Report\n1. When? Tomorrow — at noon\n2. Formats? CSV, JSON");
+});
+
+test("plan edits and exclusions are explicit; missing prerequisites block drafting", () => {
+	const result = plan({ title: "Report", steps: [
+		{ id: "a", text: "Prepare" }, { id: "b", text: "Review", previous: "Read", dependsOn: ["a"] },
+		{ id: "c", text: "Archive", dependsOn: ["b"] },
+	] });
+	assert.equal(reviewReply(result, { keep0: false }), undefined);
+	assert.equal(reviewReply(result, { keep1: false }), undefined);
+	assert.equal(reviewReply(result, { edit1: "  " }), undefined);
+	assert.equal(reviewReply(result, { edit1: "Verify", note1: "twice", keep2: false }),
+		"Plan feedback: Report\nInclude a: Prepare\nInclude b: Verify — twice\nExclude c: Archive");
+});
+
+test("review labels are data, and ambiguous or impossible structures fail closed", () => {
+	const title = 'Test "), Send("no") + $q0';
+	assert.equal(reviewReply(plan({ title, steps: [{ id: "a", text: title }] })), `Plan feedback: ${title}\nInclude a: ${title}`);
+	for (const options of [["A", "a"], ["A", "Decide later"], ["A", "Line\nbreak"]])
+		assert.equal(decision({ title, questions: [{ prompt: "Pick", options }] }).ok, false);
+	assert.equal(decision({ title, questions: [{ prompt: "Pick", options: ["A", "B"], recommendation: { option: "C", reason: "Better" } }] }).ok, false);
+	for (const steps of [[{ id: "a", text: "A", dependsOn: ["a"] }], [{ id: "a", text: "A" }, { id: "a", text: "B" }]])
+		assert.equal(plan({ title, steps }).ok, false);
 });

@@ -28,7 +28,7 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "check": "npm run typecheck && pi-roam plugin check .",
-    "test": "node --test test/engine.mjs",
+    "test": "node --test test/engine.mjs test/cards.mjs",
     "test:browser": "node test/browser.mjs"
   }
 }

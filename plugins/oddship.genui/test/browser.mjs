@@ -22,8 +22,17 @@ export const composerPart=(_,{slot,component})=>{if(slot!=="below")throw Error("
 export const AgentConversation={}, conversationKey=k=>k;
 export const useWatch=view=>view && window.live;
 const read={view:{},entries:async()=>({items:window.entries})};
-export const useHeld=()=>({kind:'ready',held:{can:{read}}});
-export const useAction=()=>({overlap:async f=>({kind:'ok',value:await f({})})});`;
+// This isolated renderer tests interactions. Real host schema checks run in the worker tests.
+export const str=()=>({}),arr=str,opt=str,bool=str,oneOf=str,obj=str,checkValue=()=>undefined;
+export const Files={};
+export const useConversationLocation=()=>({kind:'ready',chosen:{machine:'test',folder:'/project'}});
+window.fileCalls=[];
+const files={data:{home:{kind:'found',scratch:'/data/scratch'}},plain:{
+ info:async({path})=>{window.fileCalls.push(path);return {kind:'file',path:path.endsWith('/link.png')?'/elsewhere.png':path}},
+ download:async({path,lasts})=>{window.fileCalls.push(lasts);return {url:path.endsWith('webm')?'/movie':'/picture'}}
+}};
+export const useHeld=token=>({kind:'ready',held:token===Files?files:{can:{read}}});
+export const useAction=()=>({overlap:async f=>({kind:'done',value:await f({})})});`;
 const result = await build({
 	stdin: {
 		loader: "tsx",
@@ -33,6 +42,8 @@ import '@earendil-works/design-tokens/pi.css';
 import '@earendil-works/elanor-react/elanor.min.css';
 import '@earendil-works/elanor-markdown/markdown.css';
 import './web.tsx';
+import * as reviews from './reviews.ts';
+window.reviews=reviews;
 // Exercise the standalone gallery without putting its launcher in the composer.
 import {Gallery} from './Gallery.tsx';
 import {Modal,Button} from './ui.tsx';
@@ -125,6 +136,133 @@ try {
 	const expect = (text) => page.getByText(text, { exact: true }).first().waitFor();
 	await mount();
 	await page.keyboard.press("Escape");
+	const testReviews = async () => {
+		const initial = await page.evaluate(() => window.draft);
+		const add = page.getByRole("button", { name: "Add to reply", exact: true });
+		await page.setViewportSize({ width: 360, height: 800 });
+		await page.evaluate(() => window.show(window.reviews.decision({ title: "Report", questions: [
+			{ prompt: "When?", options: ["Now", "Tomorrow"], recommendation: { option: "Now", reason: "Fresh data" } },
+			{ prompt: "Formats?", options: ["CSV", "JSON"], multiple: true },
+		] }).fence));
+		await expect("Fresh data");
+		assert.equal(await add.count(), 0);
+		await page.getByText("Tomorrow", { exact: true }).tap();
+		await click("CSV");
+		await click("Clear choice 1");
+		assert.equal(await add.count(), 0);
+		await page.getByText("Tomorrow", { exact: true }).tap();
+		await page.getByLabel("Other answer or note 1").fill("at noon");
+		await add.waitFor();
+		assert.equal(await page.evaluate(() => window.draft), initial);
+		await add.click();
+		const first = initial + "Decisions: Report\n1. When? Tomorrow — at noon\n2. Formats? CSV";
+		assert.equal(await page.evaluate(() => window.draft), first);
+		await page.setViewportSize({ width: 980, height: 800 });
+		await page.evaluate(() => window.show(window.reviews.plan({ title: "Plan", steps: [
+			{ id: "a", text: "Prepare" }, { id: "b", text: "Review", previous: "Read", dependsOn: ["a"] },
+		] }).fence));
+		await page.getByText("Compare revision", { exact: true }).click();
+		await expect("Read");
+		const toggle = page.getByRole("switch", { name: "a: Prepare" });
+		await toggle.press("Space");
+		await expect("b needs a. Include prerequisites or exclude b.");
+		assert.equal(await add.count(), 0);
+		await toggle.click();
+		await page.getByText("Edit or comment on b", { exact: true }).click();
+		await page.getByLabel("Step b", { exact: true }).fill("Verify");
+		await page.getByLabel("Comment b", { exact: true }).fill("twice");
+		assert.equal(await page.evaluate(() => window.draft), first);
+		await add.click();
+		assert.equal(await page.evaluate(() => window.draft), first + "Plan feedback: Plan\nInclude a: Prepare\nInclude b: Verify — twice");
+		await page.evaluate(value => { window.show(null); window.draft = value; }, initial);
+		await page.locator("article").waitFor({ state: "detached" });
+		assert.deepEqual(errors, []);
+	};
+	await testReviews();
+	const testCompact = async () => {
+		const initial = await page.evaluate(() => window.draft);
+		const showCards = (...cards) => page.evaluate(items => window.show(items.map(card =>
+			"```genui\n" + JSON.stringify(card) + "\n```").join("\n\n")), cards);
+		await page.setViewportSize({ width: 360, height: 750 });
+		await showCards(
+			{ kind: "decision", title: "Schedule", questions: [{ prompt: "When?", options: ["Monday", "Friday"] }] },
+			{ kind: "analysis", title: "Sales", dimensions: ["Region", "Channel"], measure: "Revenue", currency: "USD",
+				rows: [["East", "Online", "0.10"], ["East", "Store", "0.20"], ["West", "Online", "-0.05"]] },
+			{ kind: "research", title: "Evidence", findings: [{ claim: "Sales improved", support: "Inference",
+				source: "Example report", evidence: "Only two days sampled" }] }
+		);
+		await expect("Revenue: USD 0.25 · 3 of 3 rows");
+		await page.getByLabel("Split columns", { exact: true }).click();
+		await page.getByRole("option", { name: "Region", exact: true }).click();
+		await expect("Revenue (USD) by Channel and Region");
+		await click("Filter Region: East");
+		await expect("Revenue: USD 0.30 · 2 of 3 rows");
+		await page.getByText("Selected rows (2)", { exact: true }).click();
+		assert.equal(await page.getByRole("table", { name: "Selected rows", exact: true }).locator("tbody tr").count(), 2);
+		await click("Include slice in preview");
+		await click("Clear Region filter");
+		await expect("Revenue: USD 0.25 · 3 of 3 rows");
+		await page.getByText("Monday", { exact: true }).tap();
+		await click("Include in combined reply");
+		await page.getByLabel("Comment 1", { exact: true }).fill("Check a full week");
+		await page.getByRole("button", { name: "Include in combined reply" }).last().click();
+		const preview = page.getByRole("region", { name: "Reply preview" });
+		assert.equal(await preview.locator("pre").count(), 3);
+		await click("Remove card 1");
+		assert.equal(await preview.locator("pre").count(), 2);
+		assert.equal(await page.evaluate(() => window.draft), initial);
+		await page.setViewportSize({ width: 960, height: 800 });
+		await click("Add preview to draft");
+		assert.equal(await page.evaluate(() => window.draft), initial + "Sales\nRegion: East\nRevenue: USD 0.30 · 2 of 3 rows\n\nResearch feedback: Evidence\nComment: Sales improved [Example report] — Check a full week");
+		await preview.waitFor({ state: "detached" });
+		await page.route("https://test.invalid/picture", route => route.fulfill({ contentType: "image/png",
+			body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") }));
+		await showCards({ kind: "media", source: "working", path: "assets/plot.png", alt: "Plot" });
+		await expect("Load preview");
+		assert.deepEqual(await page.evaluate(() => window.fileCalls), []);
+		await click("Load preview");
+		await page.getByRole("img", { name: "Plot" }).evaluate(image => image.decode());
+		assert.deepEqual(await page.evaluate(() => window.fileCalls), ["/project/assets/plot.png", "once"]);
+		await click("Hide preview");
+		// Encode a tiny silent video in Chromium; no external fixture or service.
+		const movie = await page.evaluate(async () => {
+			const canvas = document.createElement("canvas");
+			canvas.width = canvas.height = 32;
+			const stream = canvas.captureStream(10);
+			const recorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+			const chunks = [];
+			recorder.ondataavailable = event => chunks.push(event.data);
+			const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+			recorder.start();
+			for (let frame = 0; frame < 4; frame++) {
+				canvas.getContext("2d").fillRect(frame * 8, 0, 8, 32);
+				await new Promise(resolve => setTimeout(resolve, 110));
+			}
+			recorder.stop();
+			await stopped;
+			stream.getTracks().forEach(track => track.stop());
+			return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+		});
+		await page.route("https://test.invalid/movie", route => route.fulfill({ contentType: "video/webm", body: Buffer.from(movie) }));
+		await showCards({ kind: "media", source: "uploads", path: "clip.webm" });
+		await expect("clip.webm");
+		await click("Load preview");
+		await page.waitForFunction(() => document.querySelector("video")?.readyState >= 1);
+		const player = page.locator("video");
+		assert.ok(await player.evaluate(v => v.controls && !v.autoplay && v.paused));
+		await player.evaluate(v => v.play());
+		await player.evaluate(v => v.pause());
+		assert.deepEqual(await page.evaluate(() => window.fileCalls.slice(-2)), ["/data/uploads/s/clip.webm", "hour"]);
+		await showCards({ kind: "media", source: "working", path: "link.png" });
+		await expect("link.png");
+		await click("Load preview");
+		await expect("Preview unavailable. Check the file and your Files access.");
+		assert.equal(await page.evaluate(() => window.fileCalls.at(-1)), "/project/link.png");
+		await page.evaluate(value => { window.show(null); window.draft = value; }, initial);
+		await page.locator("article").waitFor({ state: "detached" });
+		assert.deepEqual(errors, []);
+	};
+	await testCompact();
 	const diagram = source => page.evaluate(spec => window.show("```ui\n" + spec + "\n```"), source);
 	await page.evaluate(() => { window.waitForPele = new Promise(resolve => window.releasePele = resolve); });
 	await diagram('Diagram(`flowchart LR\nsun[Sun] --> leaf[Leaf]`, {leaf:"Makes sugar"})');

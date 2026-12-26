@@ -5,7 +5,9 @@ import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import { type LiveState, useHeld, useWatch, useMe } from "@earendil-works/pi-roam/v1/web";
 import type { AnswerFootProps, ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useMarkdownBlocks } from "@earendil-works/elanor-markdown/react";
-import { fence, GenUI } from "./Inline.tsx";
+import { CompactCard } from "./CompactCard.tsx";
+import { Contribution, ReplyPreview } from "./Replies.tsx";
+import { Boundary, fence, GenUI } from "./Inline.tsx";
 import { LoadingPreview } from "./ui.tsx";
 import css from "./gallery.module.css";
 
@@ -71,7 +73,7 @@ function Stream({ where, marker }: { where: ComposerButtonProps["where"]; marker
 }
 
 function eligible(text: string) {
-	return text.length <= 64000 && /^ {0,3}(`{3,}|~{3,})ui\s*$/m.test(text);
+	return text.length <= 64000 && /^ {0,3}(`{3,}|~{3,})(?:gen)?ui\s*$/m.test(text);
 }
 function composer(article: Element) {
 	const frame = article.closest("[data-coding-session]");
@@ -85,15 +87,56 @@ function composer(article: Element) {
 	);
 	return targets.length === 1 ? targets[0]?.[1] : undefined;
 }
-type Placement = { snippet: Element; pending: boolean; node: HTMLElement; source: string; scope: string; article: Element };
-function MountedBlock({ placement }: { placement: Placement }) {
-	const { article, scope, source } = placement;
-	const available = useSyncExternalStore(subscribe, () => composer(article) !== undefined);
+type Placement = {
+	compact: boolean; session: string; conversation: string;
+	snippet: Element; pending: boolean; node: HTMLElement; source: string; scope: string; article: Element;
+};
+
+// Recheck identity on click, including when a transcript row has been recycled.
+function targetOf(slot: Placement) {
+	if (!slot.node.isConnected || slot.node.previousElementSibling !== slot.snippet) return;
+	const target = composer(slot.article);
+	if (target?.where.session === slot.session && target.where.conversation === slot.conversation) return target;
+}
+
+function MountedBlock({ placement, offer, multiple }: {
+	placement: Placement; offer?: (text: string) => void; multiple: boolean;
+}) {
+	const { scope, source, session, conversation } = placement;
+	const available = useSyncExternalStore(subscribe, () => !!targetOf(placement));
 	if (placement.pending) return <section><LoadingPreview diagram={source === "diagram"} /></section>;
-	// Recheck at click time as well: the composer can disappear during navigation.
+	const insert = available ? (text: string) => targetOf(placement)?.insert(text) : undefined;
 	return (
-		<GenUI scope={scope} source={source} insert={available ? (text) => composer(article)?.insert(text) : undefined} />
+		<Contribution.Provider value={multiple && available ? offer : undefined}>
+			{placement.compact ? (
+				<Boundary key={source} source={source}>
+					<CompactCard {...{ scope, source, session, conversation, insert }} offer={available ? offer : undefined} />
+				</Boundary>
+			) : <GenUI scope={scope} source={source} insert={insert} />}
+		</Contribution.Provider>
 	);
+}
+
+function AnswerCards({ slots, live }: { slots: Placement[]; live: boolean }) {
+	const [included, set] = useState(new Map<Placement, string>());
+	const last = slots.at(-1);
+	const available = useSyncExternalStore(subscribe, () => !!last && !!targetOf(last));
+	const parts = slots.flatMap((slot, index) => {
+		const text = included.get(slot);
+		return text ? [{ index, text }] : [];
+	});
+	return <>{slots.map(slot => createPortal(<>
+		<MountedBlock placement={slot} multiple={slots.length > 1}
+			offer={live ? undefined : text => set(old => new Map(old).set(slot, text))} />
+		{slot === last && !live && <ReplyPreview parts={parts}
+			remove={i => set(old => { const next = new Map(old); next.delete(slots[i]); return next; })}
+			insert={available ? text => {
+				const target = targetOf(slot);
+				if (!target || parts.some(p => targetOf(slots[p.index]) !== target)) return;
+				target.insert(text);
+				set(new Map());
+			} : undefined} />}
+	</>, slot.node, slot.scope))}</>;
 }
 // Pi Roam 1.10 uses the answer key as both row key and scroll anchor
 // while writing. Committed notes instead have an entry anchor.
@@ -121,8 +164,8 @@ function Fences({ answer, person, live }: { answer: AnswerFootProps["answer"]; p
 	useLayoutEffect(() => {
 		const frame = live?.current?.closest("[data-coding-session]");
 		const found = [...settled, ...open].map((b) => {
-			const node = fence(b, b === growing);
-			return { start: b.start, source: node?.code, pending: !!node?.open };
+			const node = fence(b, b === growing, true);
+			return { start: b.start, compact: node?.language === "genui", source: node?.code, pending: !!node?.open };
 		});
 		function reconcile() {
 			const article = live
@@ -133,9 +176,10 @@ function Fences({ answer, person, live }: { answer: AnswerFootProps["answer"]; p
 			const next: Placement[] = [];
 			if (article && md && conversation) {
 				const session = article.closest("[data-coding-session]")?.getAttribute("data-coding-session");
+				if (!session) return;
 				const scope = JSON.stringify([person, session, conversation]);
 				const snippets = [...md.querySelectorAll("[data-code-snippet]")];
-				for (const { start, source, pending } of found) {
+				for (const { start, compact, source, pending } of found) {
 					if (pending && !live) continue;
 					if (!source || source.length > 20000 || next.length >= 12) continue;
 					// Never guess when a quote or another language has identical content.
@@ -155,14 +199,14 @@ function Fences({ answer, person, live }: { answer: AnswerFootProps["answer"]; p
 					// Keep the progress indicator mounted as tokens arrive. Never evaluate partial code.
 					const value = pending ? (/^\s*Diagram\s*\(/.test(source) ? "diagram" : "preview") : source;
 					const prior = current.current.find(
-						(p) => p.scope === id && p.pending === pending && p.source === value && p.node.previousElementSibling === snippet,
+						(p) => p.scope === id && p.compact === compact && p.pending === pending && p.source === value && p.node.previousElementSibling === snippet,
 					);
 					if (prior) next.push(prior);
 					else {
 						const node = snippet.ownerDocument.createElement("div");
 						node.className = css.inlineSlot;
 						snippet.after(node);
-						next.push({ node, snippet, pending, source: value, article, scope: id });
+						next.push({ node, compact, session, conversation, snippet, pending, source: value, article, scope: id });
 					}
 				}
 			}
@@ -199,7 +243,7 @@ function Fences({ answer, person, live }: { answer: AnswerFootProps["answer"]; p
 	return (
 		<>
 			<span hidden ref={marker} />
-			{slots.map((placement) => createPortal(<MountedBlock placement={placement} />, placement.node, placement.scope))}
+			<AnswerCards slots={slots} live={!!live} />
 		</>
 	);
 }

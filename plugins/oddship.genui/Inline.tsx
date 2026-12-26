@@ -12,7 +12,7 @@ import css from "./gallery.module.css";
 type Target = { scope: string; insert?: (text: string) => void };
 type Spec = Target & { source: string };
 
-class Boundary extends Component<{ children: ReactNode; source: string }> {
+export class Boundary extends Component<{ children: ReactNode; source: string }> {
 	state = { message: "" };
 	static getDerivedStateFromError(error: unknown) {
 		return { message: error instanceof Error ? error.message || "Invalid UI" : "Invalid UI" };
@@ -162,10 +162,10 @@ export function GenUI({ scope, source, insert, editor, onReset }: Spec & { edito
 	);
 }
 
-export function fence(block: Block, growing = false) {
+export function fence(block: Block, growing = false, compact = false) {
 	const { nodes } = parseBlock(block, { open: growing });
 	const node = nodes[0];
-	return nodes.length === 1 && node?.type === "codeBlock" && node.language === "ui"
+	return nodes.length === 1 && node?.type === "codeBlock" && (node.language === "ui" || (compact && node.language === "genui"))
 		? node
 		: undefined;
 }

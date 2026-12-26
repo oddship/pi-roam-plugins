@@ -6,7 +6,7 @@ Independent plugins for Pi Roam. Install just the ones you want.
 | --- | --- | --- |
 | [Reader](plugins/oddship.reader/) | 0.1.0 | Follow RSS and Atom feeds, save a search and ask Pi to summarize unread articles. |
 | [Scheduler](plugins/oddship.scheduler/) | 0.2.0 | Set a reminder for a session or wake its agent when a trusted local check changes. |
-| [GenUI](plugins/oddship.genui/) | 0.1.0 | Explore interactive examples in the gallery and try forms, charts and diagrams in chat. |
+| [GenUI](plugins/oddship.genui/) | 0.1.0 | Explore data, preview media and combine feedback on decisions, plans and research in a draft. |
 
 ## Connectors
 
