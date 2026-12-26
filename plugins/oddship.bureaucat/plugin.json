@@ -1,6 +1,6 @@
 {
   "name": "oddship.bureaucat",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "BureauCat",
   "description": "Share scoped BureauCat operations with people and session agents.",
   "requires": [

@@ -1,6 +1,6 @@
 {
   "name": "oddship.dummie",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "Dummie",
   "description": "Share scoped Dummie operations with people and session agents.",
   "requires": [

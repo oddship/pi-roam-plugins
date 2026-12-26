@@ -1,6 +1,6 @@
 {
   "name": "oddship.github",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "GitHub",
   "description": "Share scoped GitHub operations with people and session agents.",
   "requires": [

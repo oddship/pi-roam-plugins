@@ -1,6 +1,6 @@
 {
   "name": "oddship.gitlab",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "GitLab",
   "description": "Share scoped GitLab operations with people and session agents.",
   "requires": [

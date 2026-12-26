@@ -10,7 +10,7 @@ Independent plugins for Pi Roam. Install just the ones you want.
 
 ## Connectors
 
-Each connector (v0.1.0) gives access to one resource. Start with a personal grant and **summary** only. Sharing and session-agent access are separate choices. Comment requests require the Pi owner’s approval each time. None of these plugins can push code.
+Each connector (v0.1.1) gives access to one resource. Start with a personal grant and **summary** only. Sharing and session-agent access are separate choices. When enabled for agents, the connector adds instructions for the allowed operations to the session prompt. Comment requests require the Pi owner’s approval each time. None of these plugins can push code.
 
 | Connector | Scope | Operations |
 | --- | --- | --- |
