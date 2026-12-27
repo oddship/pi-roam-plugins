@@ -13,9 +13,9 @@ Scope: Repository (owner/name). Destination: https://api.github.com.
 
 Use a token limited to the selected repository. Pull request files show names and counts, not patches.
 
-## Reviewed Git push
+## Git push
 
-With [Connector access 0.2.0](../oddship.access/#reviewed-git-pushes), enable **Let agents request session access** on a shared service account and select **summary** and **push**. The token needs repository write permission. Use a trusted local checkout and request both operations in `ask` mode. Each proposal needs separate owner approval in the session connector. Direct comment permissions never authorize a push. Review the full outgoing history before publishing. No force, tags or deletes.
+With [Connector access 0.3.0](../oddship.access/#git-pushes), enable **Let agents request session access** on a shared service account and select **summary** and **push**. The token needs repository write permission. Use a trusted local checkout and request both operations in `ask` mode. Each proposal needs separate owner approval in the session connector by default. For direct pushes, explicitly set **Direct push branch** on an independent connector and authorize that branch in a `write` session. This permits repeated pushes without another prompt until expiry or revocation. Direct comment permissions never authorize a push. Review the full outgoing history before publishing. No force, tags or deletes.
 
 ## Install
 

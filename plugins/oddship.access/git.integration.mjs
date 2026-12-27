@@ -21,6 +21,7 @@ import {
   testModelProvider,
 } from '@earendil-works/pi-roam/v1/testing';
 import { Agent, Owner } from './plugin.ts';
+const direct = process.argv.includes('--direct');
 const service = process.argv[2] ?? 'Gitea';
 assert.ok(['GitHub', 'GitLab', 'Gitea'].includes(service));
 const connector = `../oddship.${service.toLowerCase()}`;
@@ -120,13 +121,14 @@ try {
     ctx,
   );
   const thing = await db.make({ kind: Kind.name, workspace, name: service, input: {}, by }, ctx);
+  let repoId = 42;
   globalThis.fetch = async (url) => {
     if (url === `${origin}${prefix}/user`) return Response.json({ login: 'fixture', username: 'fixture' });
     assert.equal(
       url,
       service === 'GitLab' ? `${origin}${prefix}/projects/42` : `${origin}${prefix}/repos/${scope}`,
     );
-    return Response.json({ id: 42, full_name: scope, path_with_namespace: 'team/sub/project' });
+    return Response.json({ id: repoId, full_name: scope, path_with_namespace: 'team/sub/project' });
   };
   const client = await server.client(me, ctx);
   await client.root(async (root) => {
@@ -135,6 +137,7 @@ try {
     const review = await root.get(Owner, { workspace });
     const operations = ['summary', 'push'];
     const grant = {
+      ...(direct && { pushBranch: 'main' }),
       revision: '',
       identity: '',
       scope,
@@ -154,13 +157,47 @@ try {
       async (worker) => {
         const broker = await worker.get(Agent, { workspace });
         const api = await worker.get(Kind.contract, { workspace, thing });
-        const input = { service, scope, operations, mode: 'ask', reason: 'Publish the test branch' };
+        const mode = direct ? 'write' : 'ask';
+        const input = { service, scope, operations, mode, reason: 'Publish the test branch' };
+        if (!direct) await assert.rejects(broker.request({ input: { ...input, mode: 'write' } }, worker));
         const { id } = await broker.request({ input }, worker);
-        await review.decide({ id, action: 'allow', mode: 'ask', minutes: 5 }, root);
+        await review.decide({ id, action: 'allow', mode, minutes: 5 }, root);
         await until(api.grant, (g) => g.operations.includes('push'), within('session access', worker));
+        if (!direct) assert.ok(!Object.hasOwn(api.grant.value, 'pushBranch'));
         const change = { operation: 'push', branch: 'main', commit };
         const propose = () => api.run({ revision: id, input: change }, worker);
         await assert.rejects(account.run({ revision: account.grant.value.revision, input: change }, root));
+        if (direct) {
+          assert.equal(api.grant.value.pushBranch, 'main');
+          await assert.rejects(api.run({ revision: id, input: { ...change, branch: 'other' } }, worker));
+          repoId = 43;
+          await assert.rejects(propose());
+          repoId = 42;
+          assert.equal(pushes, 0);
+          assert.match(await propose(), /Verified/);
+          assert.equal(git('-C', remote, 'rev-parse', 'refs/heads/main'), commit);
+          git(
+            '-C',
+            folder,
+            '-c',
+            'user.name=Fixture',
+            '-c',
+            'user.email=' + ['test', 'example.org'].join('@'),
+            'commit',
+            '-q',
+            '--allow-empty',
+            '-m',
+            'next',
+          );
+          change.commit = git('-C', folder, 'rev-parse', 'HEAD');
+          assert.match(await propose(), /Verified/);
+          assert.equal(pushes, 2);
+          assert.equal(git('-C', remote, 'rev-parse', 'refs/heads/main'), change.commit);
+          assert.equal(account.pending.value.length, 0);
+          await review.decide({ id, action: 'revoke' }, root);
+          await assert.rejects(propose());
+          return;
+        }
         assert.match(await propose(), /Not pushed/);
         const pending = async () =>
           (await until(account.pending, (q) => q.length === 1, within('proposal', root)))[0];
@@ -185,7 +222,12 @@ try {
     );
   }, ctx);
   assert.deepEqual(server.errors, []);
-  console.log(service, 'session push approval, denial, verification, replay and revoke passed');
+  console.log(
+    service,
+    direct
+      ? 'Two direct pushes, wrong branch refusal and revoke passed'
+      : 'session push approval, denial, verification, replay and revoke passed',
+  );
 } finally {
   child.execFile = original;
   syncBuiltinESMExports();

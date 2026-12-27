@@ -20,7 +20,7 @@ export default defineFacet((_host, self) => {
     if (!operations.length) return { again };
     const namespace = agentKind(Kind.name);
     const reads = operations.filter((key) => !provider.operations[key].write);
-    const immediate = (key: string) => grant.requests && grant.direct && !provider.operations[key].sensitive;
+    const immediate = (key: string) => key === 'push' ? !!grant.pushBranch : grant.requests && grant.direct && !provider.operations[key].sensitive;
     const writes = operations.filter((key) => provider.operations[key].write && !immediate(key));
     const direct = operations.filter((key) => provider.operations[key].write && immediate(key));
     const guidance = [
@@ -44,7 +44,7 @@ export default defineFacet((_host, self) => {
         const op = provider.operations[operation];
         if (operation === 'push') return defineTool({
           name: agentTool(Kind.name, operation),
-          description: 'Only on explicit request: propose a push of the local HEAD commit to a short branch name. Never force, tag or delete. Wait for separate owner review; never retry an uncertain outcome.',
+          description: grant.pushBranch ? `Only on explicit request: immediately push the local HEAD commit to ${grant.pushBranch}. No further approval. Never retry an uncertain outcome.` : 'Only on explicit request: propose a push of the local HEAD commit to a short branch name. Never force, tag or delete. Wait for separate owner review; never retry an uncertain outcome.',
           parameters: obj({ branch: str({ min: 1, max: 200 }), commit: str({ min: 40, max: 40 }) }),
           structuredOutputSchema: obj({ result: str() }),
           execute: async ({ branch, commit }, _api, context) => {

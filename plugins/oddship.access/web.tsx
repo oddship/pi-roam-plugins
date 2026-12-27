@@ -75,7 +75,11 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
         </>
       )}
       {ticket.operations.includes('push') && mode === 'ask' && <RowNote>Each push needs separate review in the session connector. It can publish history and trigger CI.</RowNote>}
-      {mode === 'write' && <strong>Agents can write repeatedly without further approval.</strong>}
+      {mode === 'write' && ticket.operations.includes('push') ? <>
+        <strong>Allow repeated pushes to <bdi>{offer.pushBranch}</bdi> without further approval. This can publish history and trigger CI.</strong>
+        {ticket.operations.some(k => k !== 'push' && offer.writes.includes(k)) && <strong>Selected comments can also be posted repeatedly without review.</strong>}
+        <span>From <bdi>{offer.pushFolder}</bdi> to <bdi>{offer.pushRepository}</bdi></span>
+      </> : mode === 'write' && <strong>Agents can write repeatedly without further approval.</strong>}
       {mode === 'ask' && !ticket.operations.includes('push') && <RowNote>Approve each change separately in this connector.</RowNote>}
       <span>
         {active ? 'Access' : 'Request'} expires {new Date(ticket.expires).toLocaleTimeString()}.
@@ -92,7 +96,7 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
               Deny
             </Button>
             <Button disabled={pending} hierarchy="primary" onClick={() => decide('allow')}>
-              {mode === 'write' ? 'Allow direct writes' : mode === 'ask' ? 'Allow with review' : 'Allow read only'}
+              {mode === 'write' ? (ticket.operations.includes('push') ? 'Allow direct pushes' : 'Allow direct writes') : mode === 'ask' ? 'Allow with review' : 'Allow read only'}
             </Button>
           </>
         )}

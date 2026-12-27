@@ -12,6 +12,17 @@ const offer = { reads: ['summary'], writes: ['push'], direct: true };
 assert.throws(() => selection(offer, ['push'], 'ask'));
 assert.throws(() => selection(offer, ['summary', 'push'], 'write'));
 assert.deepEqual(selection(offer, ['summary', 'push'], 'ask'), ['summary', 'push']);
+const pinned = {
+  ...offer,
+  direct: false,
+  writes: ['push', 'comment'],
+  pushBranch: 'main',
+  pushRepository: 'project',
+  pushFolder: 'checkout',
+};
+assert.deepEqual(selection(pinned, ['summary', 'push'], 'write'), ['summary', 'push']);
+assert.throws(() => selection(pinned, ['summary', 'comment', 'push'], 'write'));
+assert.throws(() => selection({ ...pinned, pushFolder: undefined }, ['summary', 'push'], 'write'));
 const metadata = { id: 42, full_name: 'team/project', path_with_namespace: 'team/sub/project' };
 const origin = 'https://git.example.org';
 for (const [service, host, scope, url] of [

@@ -41,9 +41,11 @@ import { checkOrigin, send } from './kit/network.ts';
 type Context = Ctx<PiRoamPrincipal>;
 type PushBridge = {
   protocol: number;
+  gitVersion: number;
+  pin(service: string, origin: string, scope: string, identity: string, metadata: unknown, branch: string): { id: string; url: string };
   reviewedPush(ctx: Context, workspace: WorkspaceId, service: string, origin: string, scope: string,
     identity: string, metadata: unknown, change: { branch: string; commit: string }, credential: string,
-    check: () => void, approved?: string): Promise<string>;
+    check: () => void, approved?: string | { branch: string; repository: string; id: string; folder: string }): Promise<string>;
 };
 function pushBridge(commands: ReadonlyMap<string, ServerCommand>) {
   const entry = commands.get('oddship-session-access') as unknown as PushBridge | undefined;
@@ -69,18 +71,18 @@ const State = obj({
 });
 type State = Static<typeof State>;
 const binding = app.thingValue(Kind, 'binding-state', {
-  version: 3,
+  version: 4,
   schema: State,
   migrate(old, from) {
-    if (from !== 1 && from !== 2) throw Error('Unsupported connector binding version');
-    // All v2 and v3 additions are optional. Preserve account, grant, review queue and audit;
+    if (from !== 1 && from !== 2 && from !== 3) throw Error('Unsupported connector binding version');
+    // All new fields are optional. Preserve account, grant, review queue and audit;
     // missing request and direct-write flags remain off. Chord validates the result.
     return old as State;
   },
   empty: { owner: '', home: PI_WORKSPACE, grant: blank, secret: '', audit: [], queue: [] },
 });
 const access = app.local('binding', {
-  version: 3,
+  version: 4,
   params: { thing: ThingId },
   members: {
     current: State,
@@ -150,6 +152,8 @@ export default defineFacet((host, facet) => {
       const { scope, origin, identity, revision, expires } = g;
       return { service: source.name, thing, scope, origin, identity, revision, expires,
         direct: !!g.direct && !policy.managed,
+        ...(!policy.managed && g.pushBranch && g.pushId && g.pushRepository && pushBridge(commands)?.gitVersion === 2 &&
+          { pushBranch: g.pushBranch, pushRepository: g.pushRepository }),
         reads: g.operations.filter(k => Object.hasOwn(source.operations,k) && !source.operations[k].write),
         writes: g.operations.filter(k => Object.hasOwn(policy.provider!.operations,k) && source.operations[k].write),
       };
@@ -209,6 +213,8 @@ export default defineFacet((host, facet) => {
           const connecting = token !== undefined || generation !== undefined;
           if (connecting) {
             if (
+              grant.pushId !== undefined || grant.pushRepository !== undefined ||
+              (grant.pushBranch && (key || !grant.operations.includes('push') || pushBridge(snapshot)?.gitVersion !== 2)) ||
               (!key && grant.revision.includes(':')) ||
               !provider ||
               !provider.valid(grant.scope) ||
@@ -237,6 +243,14 @@ export default defineFacet((host, facet) => {
             }
             if (!identity || identity.length > 256 || !live(grant)) deny();
             next = displayGrant({ ...grant, identity });
+            if (grant.pushBranch) {
+              const transport = pushBridge(snapshot);
+              if (!transport || !token) deny();
+              const { path } = provider.operations.summary.request(grant.scope, { operation: 'summary' });
+              const metadata = await send(provider, grant.origin, token, ctx.abortSignal, { path, project: data => data }).catch(deny);
+              const pin = transport.pin(source.name, grant.origin, grant.scope, identity, metadata, grant.pushBranch);
+              next = { ...next, pushId: pin.id, pushRepository: pin.url };
+            }
           }
           check();
           if (connecting && snapshot !== table.value) deny();
@@ -297,7 +311,7 @@ export default defineFacet((host, facet) => {
         protocol: number;
         watch(session: WorkspaceId, update: () => void): () => void;
         lease(session: WorkspaceId, thing: ThingId, revision: string):
-          { id: string; operations: string[]; expires: number; mode: string } | undefined;
+          { id: string; operations: string[]; expires: number; mode: string; pushFolder?: string } | undefined;
       };
       const bridge = () => {
         const entry = table.value.get('oddship-session-access') as unknown as Bridge | undefined;
@@ -421,7 +435,10 @@ export default defineFacet((host, facet) => {
         if (pushing) {
           const transport = pushBridge(snapshot);
           const { branch, commit } = input;
-          if (!transport || !session || session.mode !== 'ask' || !session.operations.includes('summary') ||
+          const authorized = !review && session?.mode === 'write' && !currentPolicy.managed &&
+            transport?.gitVersion === 2 && g.pushBranch && branch === g.pushBranch && g.pushId && g.pushRepository &&
+            session.pushFolder ? { branch, id: g.pushId, repository: g.pushRepository, folder: session.pushFolder } : undefined;
+          if (!transport || !session || (!authorized && session.mode !== 'ask') || !session.operations.includes('summary') ||
             !branch || !commit || input.page !== undefined || input.item !== undefined || input.text !== undefined ||
             (review && !review.ticket.preview)) deny();
           const bytes = await secrets.get({ thing, token: row.secret }, ctx);
@@ -433,8 +450,8 @@ export default defineFacet((host, facet) => {
           }).catch(deny);
           check();
           const result = await transport.reviewedPush(ctx, workspace, source.name, g.origin, g.scope, g.identity,
-            metadata, { branch, commit }, credential, check, review?.ticket.preview).catch(deny);
-          if (review) {
+            metadata, { branch, commit }, credential, check, authorized ?? review?.ticket.preview).catch(deny);
+          if (review || authorized) {
             await saved.update((current) => {
               if (current.grant.revision === g.revision) record(current, `Verified ${log} ${branch} ${commit}`);
               return current;
@@ -526,9 +543,14 @@ export default defineFacet((host, facet) => {
             if (!row.secret || (atHome && matches(current(entries), grant.revision))) {
               const session = caller.kind === 'agent' ? lease(row) : undefined;
               if (!session) return caller.kind === 'agent' && !grant.agents ? blank : grant;
-              return { ...grant, agents: true, revision: session.id, expires: session.expires,
+              // Omit ungranted fields entirely: state deltas must be valid JSON.
+              const { pushBranch, pushId: _id, pushRepository: _repository, ...visibleGrant } = grant;
+              return { ...visibleGrant, agents: true, revision: session.id, expires: session.expires,
                 direct: session.mode === 'write' && !!grant.direct && !current(entries).managed,
-                operations: grant.operations.filter(k => session.operations.includes(k) && (k !== 'push' || (session.mode === 'ask' && session.operations.includes('summary') && !!pushBridge(entries)))) };
+                ...(session.mode === 'write' && session.pushFolder && session.operations.includes('push') && pushBranch && { pushBranch }),
+                operations: grant.operations.filter(k => session.operations.includes(k) && (k !== 'push' ||
+                  ((session.mode === 'ask' || (session.mode === 'write' && session.pushFolder && grant.pushBranch && !current(entries).managed)) &&
+                    session.operations.includes('summary') && !!pushBridge(entries)))) };
             }
             // The owner needs the revision to revoke or replace suspended access.
             return owns(row) ? { ...grant, operations: [] } : blank;

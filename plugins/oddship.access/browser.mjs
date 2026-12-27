@@ -19,7 +19,8 @@ import {
 import { Kind, Manage } from '../oddship.github/kit/contract.ts';
 import { Owner } from './plugin.ts';
 
-const push = process.argv.includes('--push');
+const immediate = process.argv.includes('--direct');
+const push = immediate || process.argv.includes('--push');
 const page = await openPage(
   { plugins: ['.', '../oddship.github', TEST_MODEL_PROVIDER], viewport: DESKTOP, as: owner },
   ctx,
@@ -46,9 +47,9 @@ try {
   const input = {
     service: 'GitHub',
     scope,
-    mode: push ? 'ask' : 'write',
+    mode: push && !immediate ? 'ask' : 'write',
     operations: ['summary', push ? 'push' : 'comment'],
-    reason: push ? 'Publish the main branch' : 'Post a review on the requested issue',
+    reason: immediate ? 'Push updates to main during this session' : push ? 'Publish the main branch' : 'Post a review on the requested issue',
   };
   const provider = await testModelProvider(
     server,
@@ -83,7 +84,7 @@ try {
   globalThis.fetch = async (url, ...args) => {
     if (!String(url).startsWith('https://api.github.com/')) return original(url, ...args);
     calls++;
-    if (push && url === 'https://api.github.com/repos/team/project') return Response.json({id:42,full_name:'team/project',archived:true});
+    if (push && url === 'https://api.github.com/repos/team/project') return Response.json({id:42,full_name:'team/project',archived:!immediate || calls > 2});
     assert.equal(url, 'https://api.github.com/user');
     return Response.json({ login: 'fixture' });
   };
@@ -103,6 +104,7 @@ try {
           agents: false,
           requests: true,
           direct: !push,
+          ...(immediate && {pushBranch:'main'}),
           expires: 0,
           operations: input.operations,
         },
@@ -115,11 +117,12 @@ try {
   );
   await wait(`document.querySelector('[contenteditable=true]')`);
   await b.click('[contenteditable=true]');
-  await b.call('Input.insertText', { text: push ? 'Request reviewed push access' : 'Request direct comment access' });
+  await b.call('Input.insertText', { text: immediate ? 'Request direct pushes to main' : push ? 'Request reviewed push access' : 'Request direct comment access' });
   await click('Send');
-  const action = push ? 'Allow with review' : 'Allow direct writes';
+  const action = immediate ? 'Allow direct pushes' : push ? 'Allow with review' : 'Allow direct writes';
   await wait(`document.body.innerText.includes('${action}')`);
-  if (push) await wait(`document.body.innerText.includes('Each push needs separate review')`);
+  if (immediate) await wait(`document.body.innerText.includes('Allow repeated pushes to main')`);
+  else if (push) await wait(`document.body.innerText.includes('Each push needs separate review')`);
   const ticket = () => client.root(async (root) => (await root.get(Owner, { workspace })).tickets.value[0], ctx);
   assert.equal((await ticket()).active, false);
   for (const [size, theme] of [
@@ -135,7 +138,7 @@ try {
         `(() => {const el=document.querySelector('[data-access-review]'); return el.scrollWidth<=el.clientWidth+1;})()`,
       ),
     );
-    if (process.env.PI_ROAM_SHOTS) await b.screenshot(`${process.env.PI_ROAM_SHOTS}/broker-${push ? 'push-' : ''}${theme}.png`);
+    if (process.env.PI_ROAM_SHOTS) await b.screenshot(`${process.env.PI_ROAM_SHOTS}/broker-${immediate ? 'direct-' : push ? 'push-' : ''}${theme}.png`);
   }
   await click(action);
   await wait(`document.body.innerText.includes('Revoke session access')`);
@@ -146,7 +149,7 @@ try {
   await wait(`document.body.innerText.includes('Request closed')`);
   assert.equal(await ticket(), undefined);
   // The live worker tool reached the mock metadata check and stopped on an archived repository.
-  assert.equal(calls, push ? 2 : 1);
+  assert.equal(calls, immediate ? 3 : push ? 2 : 1);
   assert.deepEqual(b.errors, []);
   assert.deepEqual(server.errors, []);
   console.log('Connector request, prefill, confirmation and revocation passed');

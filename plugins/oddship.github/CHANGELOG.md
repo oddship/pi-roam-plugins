@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.0]
+
+- Support explicit, branch-scoped direct push sessions. Existing grants do not gain push authority.
+
 ## [0.3.0]
 
 - Add opt-in, owner-reviewed session pushes with Connector access 0.2.0. Existing grants and queued comments are preserved.

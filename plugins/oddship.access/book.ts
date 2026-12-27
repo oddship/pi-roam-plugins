@@ -14,7 +14,8 @@ export function selection(offer: Offer, requested: string[], mode: Mode) {
     new Set(requested).size !== requested.length ||
     reads.length + writes.length !== requested.length ||
     (mode === 'read' ? writes.length : !writes.length) ||
-    (mode === 'write' && (!offer.direct || writes.includes('push')))
+    (mode === 'write' && writes.some(key => key === 'push'
+      ? !offer.pushBranch || !offer.pushRepository || !offer.pushFolder : !offer.direct))
   )
     reject();
   return [...requested];

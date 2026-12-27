@@ -25,7 +25,7 @@ import {
 } from '@earendil-works/pi-roam/v1/server';
 import { ThisDevice } from '@earendil-works/pi-roam/v1/environments';
 import { agentsHoldWork } from '@earendil-works/pi-roam/v1/server/control';
-import { destination, transfer, type Change } from './git.ts';
+import { destination, transfer, validateBranch, type Change } from './git.ts';
 import { AgentKind, SessionControl } from '@earendil-works/pi-roam/v1/sessions';
 import { app, Agent, Owner, type Offer } from './plugin.ts';
 import { SessionRemoved } from '@earendil-works/pi-roam/v1/server/sessions';
@@ -98,8 +98,15 @@ export default defineFacet((host, facet) => {
     return location.folder;
   }
   const bridge = {
+    // Server-only contract. A trusted account adapter must check its own authorization
+    // and pin all destination fields. Nothing here is a worker or command-socket API.
+    gitVersion: 2,
+    pin(service: string, origin: string, scope: string, identity: string, metadata: unknown, branch: string) {
+      validateBranch(branch);
+      return destination(service, origin, scope, identity, metadata);
+    },
     async reviewedPush(ctx: Context, workspace: WorkspaceId, service: string, origin: string, scope: string,
-      identity: string, metadata: unknown, change: Change, credential: string, check: () => void, approved?: string) {
+      identity: string, metadata: unknown, change: Change, credential: string, check: () => void, approved?: string | { branch: string; repository: string; id: string; folder: string }) {
       const target = destination(service, origin, scope, identity, metadata);
       const folder = await checkout(ctx, workspace);
       return transfer(folder, target, change, credential, async () => {
@@ -119,7 +126,7 @@ export default defineFacet((host, facet) => {
         ?.tickets.find(
           (t) => t.active && t.offer.thing === thing && t.offer.revision === revision && t.expires > Date.now(),
         );
-      return t ? { id: t.id, mode: t.mode, operations: t.operations, expires: t.expires } : undefined;
+      return t ? { id: t.id, mode: t.mode, operations: t.operations, expires: t.expires, pushFolder: t.offer.pushFolder } : undefined;
     },
   };
   facet.contribute(ServerCommands, bridge);
@@ -139,6 +146,11 @@ export default defineFacet((host, facet) => {
       if (nearest.length !== 1 || !nearest[0][1].ticks.includes('use')) continue;
       const [thing] = nearest[0];
       const offer = await adapter.offer(ctx, thing as ThingId, owner, workspace, commands).catch(() => undefined);
+      if (offer?.pushBranch) {
+        const folder = await checkout(ctx, workspace).catch(() => undefined);
+        if (folder) offer.pushFolder = folder;
+        else { delete offer.pushBranch; delete offer.pushRepository; }
+      }
       if (offer && key === `oddship-adapter:${offer.service}` && offer.thing === thing) result.push(offer);
     }
     return result;
@@ -153,7 +165,7 @@ export default defineFacet((host, facet) => {
           const b = books.get(workspace);
           b?.reconcile(available);
           return {
-            services: available.map(({ service, scope, reads, writes, direct, expires, revision }) => {
+            services: available.map(({ service, scope, reads, writes, direct, pushBranch, expires, revision }) => {
               const t = b?.tickets.find((row) => row.offer.service === service && row.offer.revision === revision);
               return {
                 service,
@@ -161,6 +173,7 @@ export default defineFacet((host, facet) => {
                 reads,
                 writes,
                 direct,
+                ...(pushBranch && { pushBranch }),
                 expires,
                 blocked: b?.blocked(service) ?? false,
                 pending: !!t && !t.active,

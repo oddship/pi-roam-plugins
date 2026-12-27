@@ -14,9 +14,12 @@ function requireValid(ok: unknown): asserts ok {
   if (!ok) throw Error('Push unavailable');
 }
 export function validate({ branch, commit }: Change) {
+  requireValid(sha.test(commit) && !/^0+$/.test(commit));
+  validateBranch(branch);
+}
+export function validateBranch(branch: string) {
   requireValid(
-    sha.test(commit) &&
-      branch.length <= 200 &&
+    branch.length <= 200 &&
       !branch.includes('..') &&
       branch !== 'HEAD' &&
       branch
@@ -79,11 +82,19 @@ export async function transfer(
   credential: string | null,
   guard: () => Promise<void>,
   signal?: AbortSignal,
-  approved?: string,
+  approved?: string | { branch: string; repository: string; id: string; folder: string },
 ) {
   validate(change);
   const { branch, commit } = change;
   const ref = `refs/heads/${branch}`;
+  requireValid(approved === undefined || typeof approved === 'string' || (!!approved && typeof approved === 'object'));
+  if (typeof approved === 'object')
+    requireValid(
+      approved.folder === folder &&
+        approved.branch === branch &&
+        approved.repository === target.url &&
+        approved.id === target.id,
+    );
   requireValid(
     credential === null
       ? target.url.startsWith('/')
@@ -177,7 +188,7 @@ export async function transfer(
       commits: count,
     });
     if (approved === undefined) return preview;
-    requireValid(approved === preview);
+    if (typeof approved === 'string') requireValid(approved === preview);
     // Compare Git's actual advertisement, not just the earlier ls-remote. No force options.
     const expected = before || '0'.repeat(40);
     await writeFile(

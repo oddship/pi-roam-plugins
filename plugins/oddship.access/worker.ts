@@ -34,7 +34,7 @@ export default defineFacet((host) => {
             parameters: Request,
             structuredOutputSchema: Reply,
             description:
-              'Ask in chat for one service and exact scope from access_status. List the minimum operations. Use read (default), ask for individually reviewed writes, or write only for explicitly requested direct changes when direct is available. For Git push request summary and push in ask mode only. Each push needs a second owner review. This does not grant access.',
+              'Ask in chat for one service and exact scope from access_status. List the minimum operations. Use read (default), ask for individually reviewed writes, or write for direct comments only if direct is true. For Git push request summary and push in ask mode by default. Only request write for explicitly requested direct pushes to the advertised pushBranch. Direct comment permission is separate. This does not grant access.',
             subject: (_, outcome) => {
               const value = outcome?.structuredOutput;
               return {

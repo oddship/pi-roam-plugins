@@ -1,6 +1,6 @@
 # Connector access
 
-Review a session agent's request in chat. This optional plugin works with any one of the eight Oddship connectors (0.2.0 or later). Configure credentials only in the individual connector. For push support use a Git connector at version 0.3.0 or later.
+Review a session agent's request in chat. This optional plugin works with any one of the eight Oddship connectors (0.2.0 or later). Configure credentials only in the individual connector. For reviewed pushes use a Git connector at version 0.3.0 or later; for direct pushes use 0.4.0 or later.
 
 ## Set up
 
@@ -18,7 +18,7 @@ Review a session agent's request in chat. This optional plugin works with any on
 
 - `read` (default): selected read operations only.
 - `ask`: selected reads and write proposals. Each proposal requires separate owner review in the connector, within five minutes and before session access expires.
-- `write`: selected writes can run repeatedly without another prompt. Only available for independent, non-managed connectors with **Allow requests for direct writes** explicitly enabled. It still needs a separate **Allow direct writes** decision for this session. Sensitive operations retain individual review.
+- `write`: selected writes can run repeatedly without another prompt. For independent connectors, direct comments require **Allow requests for direct writes** and a separate session decision. Direct pushes require a specific branch instead. A mixed request needs both permissions.
 
 The form starts in the requested mode. It cannot add operations or increase authority. A write-only request cannot be converted to a read grant without requesting a read operation. Unsupported combinations fail closed. Use the connector's own tools after approval, not the access plugin, to work with the service.
 
@@ -29,14 +29,22 @@ The form starts in the requested mode. It cannot add operations or increase auth
 - Existing grants, personal links and standing permissions are not converted. The connector checks native Use permission, placement, current account revision, resource, operations, policy and expiry at execution. Uninstalling the broker does not disable unrelated standing access.
 - Session tickets and the last 50 decisions and events are server-memory only. Restarting clears them; existing chat cards cannot recreate grants. The underlying connector retains its own local audit. A grant is not evidence that an operation succeeded.
 
-## Reviewed Git pushes
+## Git pushes
 
-1. Use GitHub, GitLab or Gitea with a dedicated least-privilege service account that can read repository metadata and write repository contents over HTTPS. The owner must enable session requests and select **summary** and **push**. Managed installations must also allow both operations. No personal links, standing grants or direct pushes.
+1. Use GitHub, GitLab or Gitea with a dedicated least-privilege service account that can read repository metadata and write repository contents over HTTPS. The owner must enable session requests and select **summary** and **push**. Managed installations must also allow both operations. No personal links or standing grants.
 2. Start a coding session in the root of a trusted local checkout on This device. Only enable this on a trusted host with system Git, POSIX shell and executable temporary storage. The session needs Work on This device. Use a regular SHA-1 checkout, not a linked worktree, shallow clone, alternate object store or repository with custom hooks or config includes. Repositories with a pre-push gate must use their normal release workflow.
 3. Request `{"service":"GitHub","scope":"team/project","mode":"ask","operations":["summary","push"],"reason":"Publish the reviewed commit"}`. **Allow with review** only enables proposals. The agent calls the selected connector’s `push` tool with `branch` (short branch name) and `commit` (full 40-character lowercase HEAD SHA). GitLab also accepts numeric project scopes. The target comes from the grant, not the checkout’s remotes.
 4. Open the connector in the requesting session. Before choosing **Approve and push**, verify the account, checkout folder, destination, branch, old tip and new commit. Inspect all outgoing commits, files, messages and author metadata locally. A new branch can publish the entire reachable history. CI and deployments may run. Review details including the folder path are stored locally outside the vault. Denial consumes the proposal; a new proposal needs a fresh decision.
-5. Only branch creation and fast-forwards are allowed. No force, tags, deletes, local hooks or automatic retries. The old tip must be available locally. Approval expires after at most five minutes and cannot outlast the session grant. The connector reads back the remote tip. After any error, verify the branch independently before retrying; revocation cannot undo a sent push.
+5. Only branch creation and fast-forwards are allowed. No force, tags, deletes, local hooks or automatic retries. The old tip must be available locally. A pending review expires after at most five minutes and cannot outlast the session grant. The connector reads back the remote tip. After any error, verify the branch independently before retrying; revocation cannot undo a sent push.
+
+### Direct pushes
+
+Leave **Direct push branch** blank for review per push. For a trusted independent connector, set a single short branch name when saving access. This checks and pins the repository. Use `access_status` to check `pushBranch` (the `direct` flag concerns comments). Request `summary` and `push` in `write` mode only at the owner’s explicit direction. Check the branch, checkout, account and destination before choosing **Allow direct pushes** for 5, 15 or 60 minutes. The owner can narrow the mode or revoke it. No further prompt appears for matching pushes, including from subagents or automation. Commits may publish secrets or trigger deployments. A changed checkout path, repository ID, branch or permission blocks dispatch. No force, tag updates or deletion.
+
+### Host adapters
+
+Trusted server plugins can use the in-process `oddship-session-access` command’s `gitVersion: 2` interface to route authorized account operations through this same transport. The adapter must validate its own approval, account, scope and policy, supply authenticated metadata and a pinned destination, and recheck authorization at dispatch. This contract does not grant credentials, approve a request or expose push over the command socket. A missing or incompatible transport must fail closed.
 
 ## Verification
 
-`npm test` runs state checks and local bare-repository tests. In this checkout run `npm run test:push -- GitHub` (also `GitLab` and `Gitea`) for isolated session approval and local Git delivery with mocked provider HTTP. In the multi-plugin checkout, run `npm test -- --integration` to exercise a real test server with a synthetic GitHub connector. For the browser workflow, set `PI_ROAM_BROWSER_TESTS=1` and `CHROMIUM_BIN` and run `node --import @earendil-works/pi-roam/v1/testing/register browser.mjs`. Append `--push` for the reviewed Git request card. Tests use a temporary vault and mock provider responses.
+`npm test` runs state checks and local bare-repository tests. In this checkout run `npm run test:push -- GitHub` (also `GitLab` and `Gitea`) for isolated session approval and local Git delivery with mocked provider HTTP. In the multi-plugin checkout, run `npm test -- --integration` to exercise a real test server with a synthetic GitHub connector. For the browser workflow, set `PI_ROAM_BROWSER_TESTS=1` and `CHROMIUM_BIN` and run `node --import @earendil-works/pi-roam/v1/testing/register browser.mjs`. Append `--push` for the reviewed Git request card or `--direct` for its branch-scoped alternative. The `test:push` script also accepts `--direct` after the service name. Tests use a temporary vault and mock provider responses.

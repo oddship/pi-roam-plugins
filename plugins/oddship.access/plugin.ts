@@ -34,6 +34,9 @@ export const Offer = obj({
   reads: arr(id),
   writes: arr(id),
   direct: bool(),
+  pushBranch: opt(str()),
+  pushRepository: opt(str()),
+  pushFolder: opt(str()),
   expires: int(),
 });
 export type Offer = Static<typeof Offer>;
@@ -56,7 +59,7 @@ const Ticket = obj({
   active: bool(),
 });
 export type Ticket = Static<typeof Ticket>;
-const base = { version: 1, params: { workspace: WorkspaceId }, admission: obj({}), hostAddress: () => Server() };
+const base = { version: 2, params: { workspace: WorkspaceId }, admission: obj({}), hostAddress: () => Server() };
 export const Status = obj({
   services: arr(
     obj({
@@ -65,6 +68,7 @@ export const Status = obj({
       reads: arr(id),
       writes: arr(id),
       direct: bool(),
+      pushBranch: opt(str()),
       expires: int(),
       blocked: bool(),
       pending: bool(),
