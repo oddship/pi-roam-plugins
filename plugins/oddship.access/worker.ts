@@ -3,7 +3,23 @@ import { agentKind, agentTool, contribute, defineFacet, forbidden, obj } from '@
 import { chord, defineExtension, section, LiveDoc, WorkerRuntime } from '@earendil-works/pi-roam/v1/worker';
 import { answered, defineTool, HarnessPlugins } from '@earendil-works/pi-roam/v1/worker/harness';
 import { conversationKey, inputAuthor } from '@earendil-works/pi-roam/v1/harness';
-import { Agent, name, Reply, Request, Status } from './plugin.ts';
+import { Agent, Cancel, Cancelled, name, Reply, Request, Status } from './plugin.ts';
+
+type Execution = Parameters<Parameters<typeof defineTool>[0]['execute']>;
+async function interactiveConversation(api: Execution[1], context: Execution[2]) {
+  const manual = await api.commit(async (tx) => {
+    const run = (await tx.doc(LiveDoc, api.conversationId)).run;
+    if (!run?.inputs.length) return false;
+    for (const key of run.inputs) {
+      const s = await tx.submission(key);
+      const entry = s?.entry ?? (s?.type === 'continue' ? run.first : undefined);
+      if (entry === undefined || inputAuthor(await tx.entry(entry))?.kind !== 'person') return false;
+    }
+    return true;
+  }, context);
+  if (!manual) throw forbidden('An interactive user turn is required');
+  return conversationKey(api.conversationId);
+}
 
 export default defineFacet((host) => {
   contribute(host, name, (self) => {
@@ -35,6 +51,18 @@ export default defineFacet((host) => {
               answered(await chord(async (ctx) => (await ctx.get(Agent, { workspace })).list({}, ctx), context)),
           }),
           defineTool({
+            name: agentTool(name, 'cancel-request'),
+            scope: 'main',
+            parameters: Cancel,
+            structuredOutputSchema: Cancelled,
+            description: 'Withdraw a pending request by its request_access id in this conversation when the person asks to cancel or change it. Does not grant or revoke access. A replacement needs new owner approval.',
+            execute: async ({ id }, api, context) => {
+              const conversation = await interactiveConversation(api, context);
+              return answered(await chord(async ctx =>
+                (await ctx.get(Agent, { workspace })).cancel({ id, conversation }, ctx), context));
+            },
+          }),
+          defineTool({
             name: agentTool(name, 'request-access'),
             scope: 'main',
             parameters: Request,
@@ -51,18 +79,7 @@ export default defineFacet((host) => {
               };
             },
             execute: async (input, api, context) => {
-              const manual = await api.commit(async (tx) => {
-                const run = (await tx.doc(LiveDoc, api.conversationId)).run;
-                if (!run?.inputs.length) return false;
-                for (const key of run.inputs) {
-                  const s = await tx.submission(key);
-                  const entry = s?.entry ?? (s?.type === 'continue' ? run.first : undefined);
-                  if (entry === undefined || inputAuthor(await tx.entry(entry))?.kind !== 'person') return false;
-                }
-                return true;
-              }, context);
-              if (!manual) throw forbidden('An interactive user turn is required');
-              const conversation = conversationKey(api.conversationId);
+              const conversation = await interactiveConversation(api, context);
               return answered(
                 await chord(
                   async (ctx) => (await ctx.get(Agent, { workspace })).request({ input, conversation }, ctx),

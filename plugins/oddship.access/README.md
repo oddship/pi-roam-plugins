@@ -20,6 +20,8 @@ Review a session agent's request in chat. This optional plugin works with any on
 - `ask`: selected reads and write proposals. Each proposal requires separate owner review in the connector, within five minutes and before session access expires.
 - `write`: selected writes can run repeatedly without another prompt. For independent connectors, direct comments require **Allow requests for direct writes** and a separate session decision. Direct pushes require a specific branch instead. A mixed request needs both permissions.
 
+To change a pending request, ask the agent to cancel it. `oddship__access__connectors__cancel_request` takes the original request ID, only in the same main conversation on a human turn. Cancellation closes the old card without a cooldown. A replacement requires a fresh owner decision. Cancellation cannot revoke an approval or clear a denial.
+
 The form starts in the requested mode. It cannot add operations or increase authority. A write-only request cannot be converted to a read grant without requesting a read operation. Unsupported combinations fail closed. Use the connector's own tools after approval, not the access plugin, to work with the service.
 
 ## Boundaries

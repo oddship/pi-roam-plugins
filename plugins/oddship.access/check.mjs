@@ -51,8 +51,9 @@ for (const mode of ['read', 'ask', 'write']) {
   assert.deepEqual(b.tickets, []);
 }
 const changed = new Book(() => {});
-const first = changed.request(offer, draft);
+const first = changed.request(offer, draft, '1');
 changed.decide(first.id, 'allow', offer, 'write', 15);
+assert.throws(() => changed.cancel(first.id, '1'));
 const replacement = changed.request({ ...offer, revision: 'new' }, draft);
 assert.notEqual(replacement.id, first.id);
 assert.equal(changed.tickets.length, 1);
@@ -220,11 +221,19 @@ if (process.argv.includes('--integration')) {
               { principal: { kind: 'worker', session: other } },
             );
           }
+          const pending = await worker.request({ input, conversation: '1' }, c);
+          const cancel = (id, conversation = '1') => worker.cancel({ id, conversation }, c);
+          await assert.rejects(cancel(pending.id, '2'));
+          assert.deepEqual(await cancel(pending.id), { cancelled: true });
+          await assert.rejects(cancel(pending.id));
+          await assert.rejects(owner.decide({ id: pending.id, action: 'allow', mode: 'write', minutes: 5 }, root));
           const { id } = await worker.request({ input }, c);
+          await assert.rejects(cancel(pending.id));
           await until(owner.tickets, (ts) => ts[0]?.id === id, within('owner review', root));
           assert.equal(agent.grant.value.revision, '');
           await assert.rejects(() => agent.run({ revision: id, input: write }, c));
           await owner.decide({ id, action: 'allow', mode: 'write', minutes: 5 }, root);
+          await assert.rejects(cancel(id));
           await until(agent.grant, (g) => g.revision === id, within('session approval', c));
           await agent.run({ revision: id, input: write }, c);
           assert.equal(posts, 1);

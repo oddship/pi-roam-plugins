@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Allow the requesting conversation to withdraw a pending request and immediately submit a corrected one.
+
 - Let the owner share indefinite GitHub push trust across matching sessions in one coding project. Session scope remains the default.
 
 - Add optional, revocable trust across restarts for direct GitHub pushes in a single session. Timed grants remain the default.

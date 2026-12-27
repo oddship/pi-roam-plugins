@@ -93,6 +93,15 @@ export class Book {
     this.changed();
     return { id: ticket.id, expires: ticket.expires };
   }
+  cancel(id: string, conversation: NonNullable<Ticket['conversation']>) {
+    this.expire();
+    const t = this.tickets.find(row => row.id === id);
+    if (!t || t.active || !conversation || t.conversation !== conversation) reject();
+    this.tickets = this.tickets.filter(row => row !== t);
+    this.record('Cancelled by requester', t);
+    this.changed();
+    return { cancelled: true };
+  }
   decide(id: string, action: 'allow' | 'deny' | 'revoke', offer?: Offer, mode?: Mode, minutes?: number) {
     this.expire();
     const t = this.tickets.find((row) => row.id === id);

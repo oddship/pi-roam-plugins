@@ -237,6 +237,15 @@ export default defineFacet((host, facet) => {
             }),
           };
         },
+        cancel: async ({ id, conversation }, ctx) => {
+          // Never race the durable commit of an owner approval.
+          if (deciding.has(workspace)) unavailable();
+          try {
+            return books.get(workspace)?.cancel(id, conversation) ?? unavailable();
+          } catch {
+            return unavailable();
+          }
+        },
         request: async ({ input, conversation }, ctx) => {
           await load(workspace, ctx);
           const offer = (await offers(workspace, table.value, ctx)).find((o) => o.service === input.service);

@@ -81,9 +81,12 @@ export const Status = obj({
   ),
 });
 export const Reply = obj({ id, expires: int() });
+export const Cancel = obj({ id });
+export const Cancelled = obj({ cancelled: bool() });
 export const Agent = app.remote('agent', {
-  ...base,
+  ...base, version: 3,
   methods: {
+    cancel: method(obj({ id, conversation: ConversationKey }), Cancelled),
     list: method(obj({}), Status),
     request: method(obj({ input: Request, conversation: opt(ConversationKey) }), Reply),
   },
