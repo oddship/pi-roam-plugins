@@ -1,3 +1,9 @@
+// GitHub only
+import { contribute } from '@earendil-works/pi-roam/v1';
+import { defineExtension } from '@earendil-works/pi-roam/v1/worker';
+import { HarnessPlugins } from '@earendil-works/pi-roam/v1/worker/harness';
+import { setup, setupTool, tokenUrl } from './setup.ts';
+// End GitHub only
 // SPDX-License-Identifier: MIT
 import { agentKind, agentTool, defineFacet, forbidden, int, obj, opt, str, withTicks } from '@earendil-works/pi-roam/v1';
 import { chord, section } from '@earendil-works/pi-roam/v1/worker';
@@ -6,6 +12,28 @@ import { Kind } from './kit/contract.ts';
 import { provider } from './plugin.ts';
 
 export default defineFacet((_host, self) => {
+// GitHub only
+  contribute(_host, setup, (ext) => {
+    ext.contribute(HarnessPlugins, [defineExtension({
+      name: setup,
+      namespace: { name: agentKind(setup), description: 'Show the Pi owner an inline GitHub publishing setup form for this project.', instructions: 'Only on request. Never request or pass credentials in chat or tools.' },
+      tools: [defineTool({
+        name: setupTool, scope: 'main',
+        description: 'Show a private owner form for the coding project. Pass only a public owner/name. This does not save credentials or grant access.',
+        parameters: obj({ repository: str({ min: 3, max: 140 }) }),
+        structuredOutputSchema: obj({ repository: str() }),
+        subject: (_, outcome) => {
+          const r = outcome?.structuredOutput;
+          return { repository: r && typeof r === 'object' && !Array.isArray(r) && typeof r.repository === 'string' ? r.repository : '' };
+        },
+        execute: async ({ repository }) => {
+          if (!tokenUrl(repository, [])) throw forbidden('Expected owner/name');
+          return answered({ repository });
+        },
+      })],
+    })]);
+  });
+// End GitHub only
   let active: object | undefined;
   thingHarness(self, Kind, (things) => {
     const ref = things.at(-1)?.ref;

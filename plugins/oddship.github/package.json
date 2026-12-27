@@ -10,7 +10,7 @@
   },
   "scripts": {
     "check": "tsc --noEmit && pi-roam plugin check .",
-    "test": "node --import @earendil-works/pi-roam/v1/testing/register check.mjs",
+    "test": "node --import @earendil-works/pi-roam/v1/testing/register check.mjs && node --import @earendil-works/pi-roam/v1/testing/register setup.test.mjs",
     "check:family": "node family.mjs"
   },
   "peerDependencies": {

@@ -1,3 +1,8 @@
+// GitHub only
+import { toolCard } from '@earendil-works/pi-roam/v1/web/transcript';
+import { SetupCard, TokenLink } from './setup-card.tsx';
+import { setupTool } from './setup.ts';
+// End GitHub only
 import { defineFacet, Translations } from '@earendil-works/pi-roam/v1';
 import {
   CheckRow, PickRow, PlugConnectIcon, RowHeading, RowList, RowNote, thingPage,
@@ -178,6 +183,9 @@ function Editor({ workspace, thing, held, remote }: SettingsProps & { remote: He
       <RowNote>Set one branch to allow requests for repeated pushes without further prompts. Saving checks the repository. Leave blank to require review, including when replacing access.</RowNote>
     </>}
     {allowsWrites(operations) && <RowNote>{branch.trim() && requests && operations.includes('push') ? 'Direct pushes need a separate session approval.' : requests && immediate ? 'Direct session approval permits repeated comments only.' : approval} {pendingStorage}</RowNote>}
+    {/* GitHub only */}
+    {!saved && <TokenLink scope={scope.trim()} operations={operations} />}
+    {/* End GitHub only */}
     {!saved && <Field label="Token"><Input key={origin} type="password" ref={password} autoComplete="off" disabled={busy} maxLength={4096} /></Field>}
     <Actions><Button hierarchy="primary" disabled={busy} onClick={() => save(false)}>Save access</Button></Actions>
   </>;
@@ -299,6 +307,9 @@ function Review({ workspace, thing, held, now }: ViewProps & { now: number }) {
 }
 
 export default defineFacet((_host, self) => {
+// GitHub only
+  toolCard(self, setupTool, { standalone: true, item: SetupCard });
+// End GitHub only
   self.contribute(Translations, labels.translations);
   const title = labels.message('title');
   thingPage(self, Kind, {

@@ -10,7 +10,9 @@ const targets = ['gitea', 'gitlab'];
 function render(service, file) {
   assert.ok(targets.includes(service) && common.includes(file));
   const source = readFileSync(join(import.meta.dirname, file), 'utf8');
-  if (file !== 'plugin.ts') return source;
+  if (file !== 'plugin.ts') return source
+    .replace(/^\/\/ GitHub only\n[\s\S]*?^\/\/ End GitHub only\n/gm, '')
+    .replace(/^    \{\/\* GitHub only \*\/\}\n[\s\S]*?^    \{\/\* End GitHub only \*\/\}\n/gm, '');
   return source
     .replace('./providers/github.ts', `./providers/${service}.ts`)
     .replace('oddship.github', `oddship.${service}`);

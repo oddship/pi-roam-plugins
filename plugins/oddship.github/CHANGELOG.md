@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add an owner-only publishing form in project chat and prefilled fine-grained token links. Existing connections are unchanged.
+
 ## [0.4.0]
 
 - Support explicit, branch-scoped direct push sessions. Existing grants do not gain push authority.

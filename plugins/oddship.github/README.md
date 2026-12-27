@@ -31,6 +31,12 @@ pi-roam plugin install .
 
 Review and apply the plugin in Pi Roam. No other connector is required. The tests use synthetic data, not your service account.
 
+## Connect from project chat
+
+With Pi Transcript and Connector access installed, ask Pi to “Set up GitHub publishing for example/reading” in a coding project. The setup tool only accepts a repository name. The owner opens the prefilled GitHub link and selects just that repository. Use a dedicated service account with Contents write and Actions read. Enter its token in the card, never in chat.
+
+**Connect to project** creates a shared project connection for summary, pushes and workflow status. Check inherited project membership first. Pi Secrets stores the token until revoked; GitHub can expire it sooner. The existing connector contacts api.github.com to verify identity and, for direct push requests, pin the repository. Saving does not approve any push. The card does not replace existing connections. Use project settings to change or revoke them.
+
 ## Connect one resource
 
 1. As Pi owner, open **Settings → Things** in the intended workspace. Create this connector under **Agent tools**, then open its settings.
