@@ -54,7 +54,13 @@ By default, requesting a comment does not post it. An independent connector may 
 
 For individually reviewed comments: Pending inputs are stored locally outside the vault. Never put secrets in them. In the requesting workspace, the Pi owner must review the requester, account, destination, item and full text and approve the request within five minutes. Each request can be used only once. Changing or revoking the grant clears outstanding requests.
 
-A timeout or other error can occur **after** the provider accepts a comment. The audit records attempts and decisions, not delivery. Check the provider before submitting another request.
+A timeout or other error can occur **after** the provider accepts a comment. An attempt or approval alone does not confirm delivery. Check the provider before submitting another request.
+
+## Results and activity
+
+Completed calls show a summary and a resource or service link when available. Links are constructed locally; opening one takes you to the service. Agent results retain the original `result` plus optional `summary` and `links`.
+
+The owner can expand **Activity** to inspect the latest 200 events by time, operation, resource, actor, workspace and reference. New events exclude input and response bodies. Earlier audit lines remain separate. If an operation changes its declared permissions, access is suspended. Review the current operations in Settings and save a new grant before resuming.
 
 ## Optional policy
 

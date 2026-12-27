@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-import { agentKind, agentTool, defineFacet, forbidden, int, obj, opt, str, withTicks } from '@earendil-works/pi-roam/v1';
+import { agentKind, agentTool, arr, defineFacet, forbidden, int, obj, opt, str, withTicks } from '@earendil-works/pi-roam/v1';
 import { chord, section } from '@earendil-works/pi-roam/v1/worker';
 import { againWhen, answered, defineTool, thingHarness } from '@earendil-works/pi-roam/v1/worker/harness';
+import { present } from './kit/result.ts';
 import { Kind } from './kit/contract.ts';
 import { provider } from './plugin.ts';
 
@@ -53,16 +54,16 @@ export default defineFacet((_host, self) => {
             text: opt(str({ max: 8000 })),
             page: opt(int({ min: 1, max: 1000 })),
           }),
-          structuredOutputSchema: obj({ result: str() }),
+          structuredOutputSchema: obj({ result: str(), summary: opt(str()), links: opt(arr(obj({ label: str(), href: str() }))) }),
           ...(op.write ? {} : { replay: 'safe' as const }),
           execute: async (args, _api, context) => {
             if (!current() || !access.grant.value.operations.includes(operation))
-              throw forbidden('Grant changed');
+              throw forbidden('Access expired or changed. Check current connector permissions before continuing.');
             const result = await chord(
               (ctx) => access.run({ revision: grant.revision, input: { ...args, operation } }, ctx),
               context,
             );
-            return answered({ result });
+            return answered(present(grant, { ...args, operation }, result));
           },
         });
       }),

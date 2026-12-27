@@ -1,30 +1,30 @@
 // SPDX-License-Identifier: MIT
 import { randomUUID } from 'node:crypto';
-import { canTrust, type Mode, type Offer, type Request, type Ticket } from './plugin.ts';
+import { canTrust, type AccessEvent, type Mode, type Offer, type Request, type Ticket } from './plugin.ts';
 
-function reject(): never {
-  throw Error('Invalid, stale or unavailable request');
+// Only these fixed, local messages may cross the command boundary.
+export class AccessProblem extends Error {}
+function reject(message = 'Request closed or changed. Check access_status before continuing.'): never {
+  throw new AccessProblem(message);
 }
 export function selection(offer: Offer, requested: string[], mode: Mode) {
   const reads = requested.filter((key) => offer.reads.includes(key));
   const writes = requested.filter((key) => offer.writes.includes(key));
-  if (
-    !requested.length ||
-    (writes.includes('push') && !reads.includes('summary')) ||
-    new Set(requested).size !== requested.length ||
-    reads.length + writes.length !== requested.length ||
-    (mode === 'read' ? writes.length : !writes.length) ||
-    (mode === 'write' && writes.some(key => key === 'push'
+  if (!requested.length || new Set(requested).size !== requested.length || reads.length + writes.length !== requested.length)
+    reject('Choose distinct operations listed by access_status for this resource.');
+  if (writes.includes('push') && !reads.includes('summary')) reject('Push requires both summary and push.');
+  if (mode === 'read' ? writes.length : !writes.length)
+    reject('Use read for reads only, ask for reviewed writes, or write for explicitly requested direct writes.');
+  if (mode === 'write' && writes.some(key => key === 'push'
       ? !offer.pushBranch || !offer.pushRepository || !offer.pushFolder : !offer.direct))
-  )
-    reject();
+    reject('Direct access is unavailable. Check access_status for the configured branch and write permissions.');
   return [...requested];
 }
 
 // Only explicitly trusted GitHub push approvals are restored by the server.
 export class Book {
   tickets: Ticket[] = [];
-  history: string[] = [];
+  history: AccessEvent[] = [];
   private cooldown = new Map<string, number>();
   readonly changed: () => void;
   constructor(changed: () => void) {
@@ -32,7 +32,8 @@ export class Book {
   }
   private record(action: string, t: Ticket) {
     this.history = [
-      `${new Date().toISOString()} · ${action} · ${t.offer.service} · ${t.offer.scope} · ${t.mode} · ${t.operations.join(', ')}`,
+      { at: Date.now(), action, ticket: t.id, service: t.offer.service, scope: t.offer.scope,
+        mode: t.mode, operations: [...t.operations] },
       ...this.history.slice(0, 49),
     ];
   }
@@ -67,16 +68,13 @@ export class Book {
   request(offer: Offer, input: Request, conversation?: Ticket['conversation']) {
     this.reconcile([offer]);
     const now = Date.now();
-    if (
-      !input.reason.trim() ||
-      input.service !== offer.service ||
-      input.scope !== offer.scope ||
-      (offer.expires && offer.expires <= now) ||
-      this.tickets.length >= 16 ||
-      this.blocked(offer.service) ||
-      this.tickets.some((t) => t.offer.service === offer.service)
-    )
-      reject();
+    if (!input.reason.trim()) reject('Describe why this task needs access. Do not include secrets.');
+    if (input.service !== offer.service || input.scope !== offer.scope) reject('Use the exact service and scope from access_status.');
+    if (offer.expires && offer.expires <= now) reject('Connector expired. Ask the owner to renew it in Settings.');
+    if (this.blocked(offer.service)) reject('Access denied or revoked. Do not repeat this request.');
+    if (this.tickets.some(t => t.offer.service === offer.service))
+      reject('A request or grant already exists. Check access_status; wait for pending decisions.');
+    if (this.tickets.length >= 16) reject('Session request limit reached. Wait for outstanding requests to close.');
     const mode = input.mode ?? 'read';
     const ticket = {
       id: randomUUID(),
@@ -96,7 +94,8 @@ export class Book {
   cancel(id: string, conversation: NonNullable<Ticket['conversation']>) {
     this.expire();
     const t = this.tickets.find(row => row.id === id);
-    if (!t || t.active || !conversation || t.conversation !== conversation) reject();
+    if (!t || t.active || !conversation || t.conversation !== conversation)
+      reject('Only a pending request can be cancelled. Use its original ID in the requesting conversation.');
     this.tickets = this.tickets.filter(row => row !== t);
     this.record('Cancelled by requester', t);
     this.changed();

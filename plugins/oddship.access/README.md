@@ -22,6 +22,8 @@ Review a session agent's request in chat. This optional plugin works with any on
 
 To change a pending request, ask the agent to cancel it. `oddship__access__connectors__cancel_request` takes the original request ID, only in the same main conversation on a human turn. Cancellation closes the old card without a cooldown. A replacement requires a fresh owner decision. Cancellation cannot revoke an approval or clear a denial.
 
+Expand **Request details** to inspect the request ID, connector and selected reads and writes. Opening details does not approve access. **Session access history** records decisions separately from the service activity.
+
 The form starts in the requested mode. It cannot add operations or increase authority. A write-only request cannot be converted to a read grant without requesting a read operation. Unsupported combinations fail closed. Use the connector's own tools after approval, not the access plugin, to work with the service.
 
 ## Boundaries

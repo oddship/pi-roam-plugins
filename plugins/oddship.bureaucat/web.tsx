@@ -4,18 +4,21 @@ import {
   useAction, useHeld, useMakeState, useMe, useThing,
   type Held, type MakeProps, type ThingSettingsProps, type ThingViewProps,
 } from '@earendil-works/pi-roam/v1/web';
+import { Link } from '@earendil-works/elanor-react';
+import { recovery } from './kit/problems.ts';
+import { present, type Result } from './kit/result.ts';
 import { useEffect, useRef, useState } from 'react';
 import { app, provider } from './plugin.ts';
 import { Kind, labels, Manage, type Grant } from './kit/contract.ts';
-import { Actions, Button, Field, Input, NumberInput, Output, Pane, TextArea } from './ui.tsx';
+import { Actions, ApprovalCard, Button, Field, Input, NumberInput, Output, Pane, TextArea } from './ui.tsx';
 
 const read = ['grant'] as const;
-const review = ['grant', 'pending', 'audit'] as const;
+const review = ['grant', 'pending', 'audit', 'activity'] as const;
 type SettingsProps = ThingSettingsProps<typeof Kind, typeof read>;
 type ViewProps = ThingViewProps<typeof Kind, typeof read>;
 const approval = 'The Pi owner must approve each write in this workspace within five minutes.';
 const pendingStorage = 'Pi stores pending inputs locally in this connector, outside the secrets vault. Do not include secrets.';
-const verifyWrite = `The write may already have succeeded. Check ${provider.name} directly before trying again. The local audit records attempts, not delivery.`;
+const verifyWrite = `The write may already have succeeded. Check ${provider.name} directly before trying again. An attempt alone does not confirm delivery.`;
 const allowsWrites = (operations: readonly string[]) => operations.some(id => provider.operations[id]?.write);
 
 function Make({ onState }: MakeProps<{}>) {
@@ -45,7 +48,7 @@ function Summary({ grant }: { grant: Grant }) {
     <strong>{accountLabel(grant)} · {grant.scope}</strong>
     <div>{grant.origin}</div>
     <div>{grant.requests ? 'Shared · Agents need session approval.' : audience(grant.shared, grant.agents)}</div>
-    {!grant.operations.length && <RowNote>Policy or placement changed. Access suspended. Ask the owner to reconfigure or revoke it.</RowNote>}
+    {!grant.operations.length && <RowNote>Access suspended. Operations, policy or placement changed. Review the current permissions in Settings and save a new grant or revoke access.</RowNote>}
     <div>{grant.operations.join(', ')} · {grant.expires ? `Expires ${new Date(grant.expires).toLocaleString()}` : 'Until revoked'}</div>
     {allowsWrites(grant.operations) && <div>{grant.direct ? 'Approved direct sessions can write without further review.' : approval}</div>}
   </div>;
@@ -68,12 +71,22 @@ function Remote(props: SettingsProps) {
   return <Editor key={JSON.stringify(remote.held.data.limits)} {...props} remote={remote.held} />;
 }
 
-function Feedback({ message }: { message: string }) {
+function Outcome({ output }: { output: string | Result }) {
+  if (typeof output === 'string') return <Output>{output}</Output>;
+  return <>
+    {output.summary && <strong>{output.summary}</strong>}
+    {output.links?.length && <Actions>{output.links.map(({ href, label }) =>
+      <Link key={label} href={href} target="_blank" rel="noopener noreferrer">{label}</Link>)}</Actions>}
+    <Output>{formatResult(output.result)}</Output>
+  </>;
+}
+
+function Feedback({ message }: { message: string | Result }) {
   const line = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (message) line.current?.scrollIntoView({ block: 'nearest' });
   }, [message]);
-  return <div ref={line} role="status">{message && <Output>{message}</Output>}</div>;
+  return <div ref={line} role="status">{message && <Outcome output={message} />}</div>;
 }
 
 function Editor({ workspace, thing, held, remote }: SettingsProps & { remote: Held<typeof Manage, readonly ['limits']> }) {
@@ -121,12 +134,12 @@ function Editor({ workspace, thing, held, remote }: SettingsProps & { remote: He
     if (!origin.trim()) return report('Enter an HTTPS origin.');
     if (!saved && !token) return report('Enter a token.');
     if (!operations.length) return report('Select at least one operation.');
-    if (expires && expires <= Date.now()) return report('Choose a new duration.');
+    if (expires && expires <= Date.now()) return report('Access expired. Choose a new duration before saving.');
     if (password.current) password.current.value = '';
     const grant = { revision, identity: '', origin: origin.trim(), scope: scope.trim(), operations, shared, agents: shared && agents, expires,
       requests: shared && requests, direct: shared && requests && immediate && !limits.managed && allowsWrites(operations) };
     const result = await action.run(ctx => saved ? remote.plain.link({ workspace, thing, grant, generation: saved.generation },ctx) : remote.plain.configure({ workspace, thing, grant, token: token! }, ctx));
-    report(result.kind === 'done' ? 'Access saved.' : 'Could not save. Verify the origin, token and permissions.');
+    report(result.kind === 'done' ? 'Access saved.' : recovery(result, 'Access not saved. Check the service address, token permissions and selected resource.'));
   }
   const feedback = <Feedback message={message} />;
   if (confirm) return <>
@@ -187,7 +200,7 @@ function View(props: ViewProps) {
   return <Pane>
     <Summary grant={grant} />
     {owner && props.held.can.manage && <Review {...props} key={`review:${key}`} now={now} />}
-    {grant.identity && (expired ? <RowNote>Access expired.</RowNote> :
+    {grant.identity && (expired ? <RowNote>Access expired. Ask the owner to renew access in Settings with a new duration.</RowNote> :
       me?.kind === 'person' && (grant.shared || owner) && props.held.can.use && grant.operations.length ?
         <Runner key={key} held={props.held} /> : <RowNote>View only.</RowNote>)}
   </Pane>;
@@ -204,7 +217,7 @@ function Runner({ held }: Pick<ViewProps, 'held'>) {
   const [item, setItem] = useState('');
   const [text, setText] = useState('');
   const [page, setPage] = useState('');
-  const [output, show] = useState('');
+  const [output, show] = useState<string | Result>('');
   const action = useAction(held);
   const op = provider.operations[operation];
   const busy = action.pending;
@@ -217,10 +230,10 @@ function Runner({ held }: Pick<ViewProps, 'held'>) {
     catch (error) { return show(error instanceof Error ? error.message : 'Check the operation inputs.'); }
     show('');
     const result = await action.run(ctx => use.run({ revision: grant.revision, input }, ctx));
-    if (result.kind === 'done') show(formatResult(result.value));
-    else show(op.write
-      ? `Request not confirmed. Ask the owner to check pending requests. ${verifyWrite}`
-      : 'Could not complete the operation. Check access and inputs.');
+    if (result.kind === 'done') show(present(grant, input, result.value));
+    else show(recovery(result, op.write
+      ? 'Request not confirmed. Ask the owner to check pending requests.'
+      : 'Operation not confirmed. Check the selected resource and inputs, then verify access in Settings.'));
   }
   return <>
     <RowList><PickRow label="Operation" value={operation} options={grant.operations.map(value => ({ value, label: value }))}
@@ -236,25 +249,19 @@ function Runner({ held }: Pick<ViewProps, 'held'>) {
     </>}
     {op?.write && <RowNote>{pendingStorage}</RowNote>}
     <Actions><Button disabled={busy || !op} hierarchy="primary" onClick={run}>{op?.write ? 'Request approval' : 'Run'}</Button></Actions>
-    <div role="status">{busy ? 'Running…' : <Output>{output}</Output>}</div>
+    <div role="status">{busy ? 'Running…' : <Outcome output={output} />}</div>
   </>;
-}
-
-// Escape directional formatting in proposed messages so it cannot reorder review details.
-function preview(input: unknown) {
-  return JSON.stringify(input, null, 2).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
-    char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 function Review({ workspace, thing, held, now }: ViewProps & { now: number }) {
   const queue = useThing(Kind, workspace, thing, review);
   const action = useAction(held);
-  const [message, report] = useState('');
+  const [message, report] = useState<string | Result>('');
   const grant = held.data.grant;
   const writes = allowsWrites(grant.operations);
   if (queue.kind !== 'ready') return <RowNote>{queue.kind === 'loading' ? 'Loading activity…' : 'Activity unavailable.'}</RowNote>;
   if (queue.held.data.grant.revision !== grant.revision) return <RowNote>Refreshing activity…</RowNote>;
-  const { audit } = queue.held.data;
+  const { audit, activity } = queue.held.data;
   const pending = writes ? queue.held.data.pending.filter(ticket =>
     grant.operations.includes(ticket.input.operation) && provider.operations[ticket.input.operation]?.write) : [];
   async function decide(id: string, approve: boolean) {
@@ -262,25 +269,28 @@ function Review({ workspace, thing, held, now }: ViewProps & { now: number }) {
     if (!manage || action.pending) return;
     report('');
     const result = await action.run(ctx => manage.decide({ id, approve }, ctx));
-    if (result.kind === 'done') report(result.value);
-    else report(approve ? `Approval outcome unknown. ${verifyWrite}` : 'Denial not confirmed. Check pending requests.');
+    if (result.kind === 'done') {
+      const ticket = pending.find(entry => entry.id === id);
+      report(approve && ticket ? present(grant, ticket.input, result.value) : result.value);
+    }
+    else report(approve ? `${recovery(result, 'Approval outcome unknown.')} ${verifyWrite}` : recovery(result, 'Denial not confirmed. Check pending requests.'));
   }
   return <>
     <Feedback message={message} />
     {pending.length > 0 && <RowHeading>Pending approval</RowHeading>}
-    {pending.map(ticket => {
-      const expired = ticket.expires <= now || (grant.expires > 0 && grant.expires <= now);
-      return <div key={ticket.id}>
-        <strong>{ticket.requester} · {expired ? 'Expired' : `Expires ${new Date(ticket.expires).toLocaleTimeString()}`}</strong>
-        <div>{provider.operations[ticket.input.operation]?.description} as {accountLabel(grant)} on {grant.origin} · {grant.scope}</div>
-        <Output>{preview(ticket.input)}</Output>
-        {!expired && <Actions>
-          <Button disabled={action.pending} onClick={() => decide(ticket.id, false)}>Deny</Button>
-          <Button disabled={action.pending} hierarchy="primary" onClick={() => decide(ticket.id, true)}>Approve and run</Button>
-        </Actions>}
-      </div>;
-    })}
-    <details><summary>Audit ({audit.length})</summary><Output>{audit.join('\n') || 'No activity yet.'}</Output></details>
+    {pending.map(ticket => <ApprovalCard key={ticket.id} ticket={ticket} account={accountLabel(grant)}
+      origin={grant.origin} resource={grant.scope} decide={decide} busy={action.pending}
+      expired={ticket.expires <= now || (grant.expires > 0 && grant.expires <= now)} />)}
+    <details>
+      <summary>Activity ({activity.length + audit.length})</summary>
+      {!activity.length && !audit.length && <RowNote>No activity yet.</RowNote>}
+      {activity.length > 0 && <RowNote>Latest 200 events. For an uncertain write or an attempt without a result, check {provider.name} before retrying.</RowNote>}
+      {activity.map(entry => <details key={`${entry.id}:${entry.event}`}>
+        <summary>{new Date(entry.time).toLocaleString()} · {entry.operation} · <strong>{entry.event}</strong></summary>
+        <Output>{`Resource: ${entry.scope}\nActor: ${entry.actor}\nWorkspace: ${entry.workspace}\nReference: ${entry.id}`}</Output>
+      </details>)}
+      {audit.length > 0 && <details><summary>Earlier audit ({audit.length})</summary><Output>{audit.join('\n')}</Output></details>}
+    </details>
   </>;
 }
 

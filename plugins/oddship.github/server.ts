@@ -1,5 +1,6 @@
 // GitHub only
 import { WorkspaceKindOf } from '@earendil-works/pi-roam/v1/server';
+import { pendingPush } from './push-review.ts';
 // End GitHub only
 // SPDX-License-Identifier: MIT
 import { randomUUID } from 'node:crypto';
@@ -34,10 +35,12 @@ import {
   thingServer,
 } from '@earendil-works/pi-roam/v1/server';
 import { Secrets } from '@earendil-works/pi-roam/v1/server/secrets';
+import { decide, fingerprint, fresh } from './kit/permissions.ts';
+import { reasons, type Reason } from './kit/problems.ts';
 import { limits, matches } from './kit/limits.ts';
 import { adapterInfo, contributions } from './kit/registry.ts';
 import { app, provider as source } from './plugin.ts';
-import { Grant, Kind, Manage, Ticket } from './kit/contract.ts';
+import { Activity, Grant, Kind, Manage, Ticket } from './kit/contract.ts';
 import { savedAccounts } from './kit/saved.ts';
 import { checkOrigin, send } from './kit/network.ts';
 
@@ -69,31 +72,31 @@ const State = obj({
   owner: str(),
   home: WorkspaceId,
   secret: str(),
-  audit: arr(str()),
+  audit: arr(str()), // Pre-activity history is read-only.
+  activity: arr(Activity),
   queue: arr(obj({ ticket: Ticket, workspace: WorkspaceId, actor: CallerKey, lease: opt(str()) })),
 });
 type State = Static<typeof State>;
 const binding = app.thingValue(Kind, 'binding-state', {
-  version: 4,
+  version: 5,
   schema: State,
   migrate(old, from) {
-    if (from !== 1 && from !== 2 && from !== 3) throw Error('Unsupported connector binding version');
-    // All new fields are optional. Preserve account, grant, review queue and audit;
-    // missing request and direct-write flags remain off. Chord validates the result.
-    return old as State;
+    if (from !== 1 && from !== 2 && from !== 3 && from !== 4) throw Error('Unsupported connector binding version');
+    // Retain the old audit verbatim; free-form lines cannot reliably be parsed.
+    return { ...(old as State), activity: [] };
   },
-  empty: { owner: '', home: PI_WORKSPACE, grant: blank, secret: '', audit: [], queue: [] },
+  empty: { owner: '', home: PI_WORKSPACE, grant: blank, secret: '', audit: [], activity: [], queue: [] },
 });
 const access = app.local('binding', {
-  version: 4,
+  version: 5,
   params: { thing: ThingId },
   members: {
     current: State,
     set: method(obj({ revision: str(), grant: Grant, secret: str(), owner: str(), home: WorkspaceId })),
   },
 });
-function record(row: State, what: string) {
-  row.audit = [`${new Date().toISOString()} ${what}`, ...row.audit.slice(0, 99)];
+function record(row: State, details: Omit<Activity, 'time' | 'event'>, event: Activity['event']) {
+  row.activity = [{ ...details, event, time: Date.now() }, ...row.activity.slice(0, 199)];
 }
 function effective(
   answers: Record<string, { ticks: string[]; kind: string; depth: number }>,
@@ -110,8 +113,11 @@ function effective(
 function live(grant: Grant) {
   return grant.expires === 0 || (Number.isSafeInteger(grant.expires) && grant.expires > Date.now());
 }
+function refuse(reason: Reason): never {
+  throw forbidden(reasons[reason]);
+}
 function deny(): never {
-  throw forbidden('Check the grant, account, parameters and permissions.');
+  refuse('hidden');
 }
 
 // Keep legacy account addresses out of every shared surface, including tools.
@@ -143,9 +149,9 @@ export default defineFacet((host, facet) => {
       const row = saved.current.value;
       const g = displayGrant(row.grant);
       if (row.owner !== owner || !row.secret || row.secret.startsWith(linked) || !g.shared ||
-          !g.requests || g.agents || !live(g)) return;
+          !g.requests || g.agents) return;
       const policy = current(commands);
-      if (!policy.provider || !matches(policy, g.revision) || !policy.provider.valid(g.scope)) return;
+      if (!policy.provider || !decide(source, policy, g, Date.now()).allowed) return;
       const home = await ctx.get(Gives, { workspace: row.home, callerKey: callerKeyOf({ kind: 'person', person: owner }) });
       if (!effective(home.answers.value, thing, 'manage')) return;
       const agent = await ctx.get(Gives, { workspace, callerKey: callerKeyOf({ kind: 'agent', session: sessionOf(workspace) }) });
@@ -173,8 +179,9 @@ export default defineFacet((host, facet) => {
       current: saved.value,
       set: ({ revision, grant, owner, home, secret }, ctx) =>
         saved.update((row) => {
-          if (row.grant.revision !== revision) deny();
-          record(row, `${owner} ${secret ? 'configured' : 'revoked'} ${grant.scope || row.grant.scope} at ${home}`);
+          if (row.grant.revision !== revision) refuse('stale');
+          record(row, { id: randomUUID(), actor: owner, workspace: home, scope: grant.scope || row.grant.scope,
+            operation: 'access' }, secret ? 'configured' : 'revoked');
           return { ...row, owner, home, grant, secret, queue: [] };
         }, ctx),
     };
@@ -213,7 +220,7 @@ export default defineFacet((host, facet) => {
         const saved = await ctx.get(access, { thing });
         return navigator.locks.request(`${Kind.name}:${thing}`, { signal: ctx.abortSignal }, async () => {
           check();
-          if (saved.current.value.grant.revision !== grant.revision) deny();
+          if (saved.current.value.grant.revision !== grant.revision) refuse('stale');
           const snapshot = table.value;
           const { provider, key } = current(snapshot);
           let next = blank;
@@ -246,7 +253,7 @@ export default defineFacet((host, facet) => {
               identity = await send(provider, grant.origin, token, ctx.abortSignal, {
                 path: provider.identity.path,
                 project: provider.identity.parse,
-              }).catch(deny);
+              }).catch(() => refuse('account'));
             }
             if (!identity || identity.length > 256 || !live(grant)) deny();
             next = displayGrant({ ...grant, identity });
@@ -274,7 +281,7 @@ export default defineFacet((host, facet) => {
           await saved.set(
             {
               revision: grant.revision,
-              grant: { ...next, revision: (connecting ? key : '') + randomUUID() },
+              grant: { ...next, revision: connecting ? key + randomUUID() + '~' + fingerprint(source, next.operations) : randomUUID() },
               home: workspace,
               owner,
               secret,
@@ -325,6 +332,7 @@ export default defineFacet((host, facet) => {
         return entry?.protocol === 1 ? entry : undefined;
       };
       const lease = (row: State) => row.grant.requests && row.grant.shared && !row.grant.agents &&
+        decide(source, current(table.value), row.grant, Date.now()).allowed &&
         !row.secret.startsWith(linked) ? bridge()?.lease(workspace, thing, row.grant.revision,
           grants.value[thing]?.depth === 1 ? row.home : undefined) : undefined;
       const refreshed = self.writable(0);
@@ -386,23 +394,16 @@ export default defineFacet((host, facet) => {
         const snapshot = table.value;
         const currentPolicy = current(snapshot);
         const provider = currentPolicy.provider;
-        if (!provider || !matches(currentPolicy, g.revision)) deny();
-        if (
-          !row.secret ||
-          !visible(row) ||
-          !provider.valid(g.scope) ||
-          !g.operations.includes(input.operation) ||
-          !Object.hasOwn(provider.operations, input.operation)
-        )
-          deny();
-        const operation = provider.operations[input.operation];
+        if (!row.secret || !visible(row)) refuse('hidden');
+        if (!provider) refuse('policy');
         const session = caller.kind === 'agent' || review?.lease ? lease(row) : undefined;
-        if (caller.kind === 'agent' && !g.agents && !session) deny();
-        if (review?.lease && review.lease !== session?.id) deny();
-        if (session && (!session.operations.includes(input.operation) || (operation.write && session.mode === 'read'))) deny();
-        const direct = !review && session?.mode === 'write' && g.direct && !currentPolicy.managed && !operation.sensitive;
         const personal = row.secret.startsWith(linked);
-        if (personal && (!owns(row) || g.shared || g.agents || operation.write || !currentPolicy.plugin)) deny();
+        const decision = decide(source, currentPolicy, g, Date.now(), {
+          operation: input.operation, owner: owns(row), personal, agent: caller.kind === 'agent', session, review,
+        });
+        if (!decision.allowed) refuse(decision.reason);
+        const { direct } = decision;
+        const operation = provider.operations[input.operation];
         const requester = review?.actor ?? actor;
         const who = await ctx.get(Gives, { workspace, callerKey: requester });
         const owner = await things.owner({}, ctx);
@@ -411,21 +412,16 @@ export default defineFacet((host, facet) => {
           callerKey: callerKeyOf({ kind: 'person', person: owner }),
         });
         const check = () => {
-          if (
-            table.value !== snapshot ||
-            ctx.abortSignal?.aborted ||
-            row.owner !== owner ||
+          if (table.value !== snapshot || ctx.abortSignal?.aborted || row.owner !== owner ||
             revision !== (session && !review ? session.id : g.revision) ||
-            (session && lease(row)?.id !== session.id) ||
-            saved.value.value.grant.revision !== g.revision ||
-            !live(g) ||
-            home.answers.value[thing]?.depth !== 0 ||
-            !placed.value ||
+            saved.value.value.grant.revision !== g.revision) refuse('stale');
+          if (!fresh(source, g)) refuse('changed');
+          if (!live(g)) refuse('expired');
+          if (session && lease(row)?.id !== session.id) refuse('session');
+          if (home.answers.value[thing]?.depth !== 0 || !placed.value ||
             !effective(who.answers.value, thing, 'use') ||
-            !effective(grants.value, thing, review ? 'manage' : 'use') ||
-            (review && (!owns(row) || review.ticket.expires <= Date.now()))
-          )
-            deny();
+            !effective(grants.value, thing, review ? 'manage' : 'use')) refuse('workspace');
+          if (review && (!owns(row) || review.ticket.expires <= Date.now())) refuse('review');
         };
         check();
         const pushing = input.operation === 'push';
@@ -435,10 +431,39 @@ export default defineFacet((host, facet) => {
             if (pushing) return provider.operations.summary.request(g.scope, { operation: 'summary' });
             return operation.request(g.scope, input);
           } catch {
-            return deny();
+            return refuse('input');
           }
         })();
-        const log = `${requester} ${workspace} ${input.operation} ${g.scope}`;
+        const details = { id: review?.ticket.id ?? randomUUID(), actor: requester, workspace, scope: g.scope, operation: input.operation };
+        // Commit the attempt before dispatch. Interrupted calls may leave an
+        // attempt without a result: never infer a failed write or retry it.
+        async function tracked(run: (dispatch: () => void) => Promise<string>) {
+          const save = (event: Activity['event']) => saved.update((current) => {
+            if (event === 'attempt') {
+              check();
+              if (current.grant.revision !== g.revision) refuse('stale');
+            }
+            // Revocation cannot recall an in-flight call. Retain its outcome
+            // even if the same owner has since replaced the grant.
+            if (current.owner === row.owner) record(current, details, event);
+            return current;
+          }, ctx);
+          await save('attempt');
+          let outcome: Activity['event'] = 'failed';
+          let result: string;
+          try {
+            check();
+            result = await run(() => {
+              check();
+              if (operation.write) outcome = 'uncertain';
+            });
+            outcome = 'succeeded';
+          } finally {
+            await save(outcome);
+          }
+          check();
+          return result;
+        }
         let preview: string | undefined;
         if (pushing) {
           const transport = pushBridge(snapshot);
@@ -449,74 +474,65 @@ export default defineFacet((host, facet) => {
           if (!transport || !session || (!authorized && session.mode !== 'ask') || !session.operations.includes('summary') ||
             !branch || !commit || input.page !== undefined || input.item !== undefined || input.text !== undefined ||
             (review && !review.ticket.preview)) deny();
-          const bytes = await secrets.get({ thing, token: row.secret }, ctx);
-          if (!bytes) deny();
-          const credential = new TextDecoder().decode(bytes);
-          check();
-          const metadata = await send(provider, g.origin, credential, ctx.abortSignal, {
-            path: request.path, project: data => data,
-          }).catch(deny);
-          check();
-          const result = await transport.reviewedPush(ctx, workspace, source.name, g.origin, g.scope, g.identity,
-            metadata, { branch, commit }, credential, check, authorized ?? review?.ticket.preview).catch(deny);
-          if (review || authorized) {
-            await saved.update((current) => {
-              if (current.grant.revision === g.revision) record(current, `Verified ${log} ${branch} ${commit}`);
-              return current;
-            }, ctx);
-            return result;
-          }
-          preview = result;
+          const approval = authorized ?? review?.ticket.preview;
+          const push = async (dispatch: () => void) => {
+            const bytes = await secrets.get({ thing, token: row.secret }, ctx);
+            if (!bytes) deny();
+            const credential = new TextDecoder().decode(bytes);
+            check();
+            const metadata = await send(provider, g.origin, credential, ctx.abortSignal, {
+              path: request.path, project: data => data,
+            }).catch(deny);
+            dispatch();
+            return transport.reviewedPush(ctx, workspace, source.name, g.origin, g.scope, g.identity,
+              metadata, { branch, commit }, credential, check, approval).catch(() => refuse('push'));
+          };
+          if (review || authorized) return tracked(push);
+          preview = await push(check);
         }
         if (operation.write && !review && !direct) {
-          const ticket = { id: randomUUID(), requester, expires: Math.min(session?.expires ?? Infinity, Date.now() + 300000), input, ...(preview && { preview }) };
+          const ticket = { id: details.id, requester, expires: Math.min(g.expires || Infinity, session?.expires || Infinity, Date.now() + 300000), input, ...(preview && { preview }) };
           await saved.update((current) => {
             check();
-            if (current.grant.revision !== g.revision) deny();
+            if (current.grant.revision !== g.revision) refuse('stale');
             current.queue = current.queue.filter((r) => r.ticket.expires > Date.now());
-            if (current.queue.length >= 20) deny();
+            if (current.queue.length >= 20) refuse('queue');
             current.queue.push({ workspace, actor, ticket, ...(session && { lease: session.id }) });
-            record(current, `Requested ${log}`);
+            record(current, details, 'requested');
             return current;
           }, ctx);
+// GitHub only
+          if (pushing) return pendingPush(ticket.id);
+// End GitHub only
           if (pushing) return 'Not pushed. Pending owner review in this session’s connector for up to five minutes.';
           return session ? 'Pending owner approval for up to five minutes while session access is active.' : 'Pending owner approval in this workspace for five minutes.';
         }
-        if (review && !operation.write) deny();
-        const token = personal ? null : await secrets.get({ thing, token: row.secret }, ctx);
-        await saved.update((current) => {
-          check();
-          if (current.grant.revision !== g.revision) deny();
-          record(current, `Attempt ${log}`);
-          return current;
-        }, ctx);
-        check();
-        if (!token) {
-          if (!personal || !currentPolicy.plugin) deny();
-          const broker = await ctx.get(savedAccounts(currentPolicy.plugin), {}, { readyTimeout: 2000 });
-          check();
-          const result = await broker
-            .read(
-              {
-                ...input,
-                owner,
-                service: source.name,
-                generation: row.secret.slice(linked.length),
-                origin: g.origin,
-                identity: g.identity,
-                scope: g.scope,
-              },
-              ctx,
-            )
-            .catch(deny);
-          check();
-          return result;
-        }
-        const result = await send(provider, g.origin, new TextDecoder().decode(token), ctx.abortSignal, request).catch(
-          deny,
-        );
-        check();
-        return JSON.stringify(result);
+        return tracked(async (dispatch) => {
+          const token = personal ? null : await secrets.get({ thing, token: row.secret }, ctx);
+          if (!token) {
+            if (!personal || !currentPolicy.plugin) deny();
+            const broker = await ctx.get(savedAccounts(currentPolicy.plugin), {}, { readyTimeout: 2000 });
+            dispatch();
+            return broker
+              .read(
+                {
+                  ...input,
+                  owner,
+                  service: source.name,
+                  generation: row.secret.slice(linked.length),
+                  origin: g.origin,
+                  identity: g.identity,
+                  scope: g.scope,
+                },
+                ctx,
+              )
+              .catch(deny);
+          }
+          dispatch();
+          const result = await send(provider, g.origin, new TextDecoder().decode(token), ctx.abortSignal, request)
+            .catch(() => refuse('provider'));
+          return JSON.stringify(result);
+        });
       }
       // Take expired tools out of the harness even if no further requests arrive.
       // Execution checks the absolute deadline separately before and after I/O.
@@ -548,7 +564,7 @@ export default defineFacet((host, facet) => {
           self.derive([saved.value, wake, table, placed, refreshed], ([row, , entries, atHome]) => {
             if (!visible(row) || (!owns(row) && !live(row.grant))) return blank;
             const grant = displayGrant(row.grant);
-            if (!row.secret || (atHome && matches(current(entries), grant.revision))) {
+            if (!row.secret || (atHome && matches(current(entries), grant.revision) && fresh(source, grant))) {
               const session = caller.kind === 'agent' ? lease(row) : undefined;
               if (!session) return caller.kind === 'agent' && !grant.agents ? blank : grant;
               // Omit ungranted fields entirely: state deltas must be valid JSON.
@@ -563,10 +579,11 @@ export default defineFacet((host, facet) => {
             // The owner needs the revision to revoke or replace suspended access.
             return owns(row) ? { ...grant, operations: [] } : blank;
           }),
+        activity: () => self.derive([saved.value], ([row]) => (owns(row) ? row.activity : [])),
         audit: () => self.derive([saved.value], ([row]) => (owns(row) ? row.audit : [])),
         pending: () =>
           self.derive([saved.value, table, placed, refreshed], ([row, entries, atHome]) =>
-            atHome && owns(row) && matches(current(entries), row.grant.revision)
+            atHome && owns(row) && decide(source, current(entries), row.grant, Date.now()).allowed
               ? row.queue.filter((q) => q.workspace === workspace && q.ticket.expires > Date.now() && (!q.lease || lease(row)?.id === q.lease)).map((q) => q.ticket)
               : [],
           ),
@@ -575,6 +592,10 @@ export default defineFacet((host, facet) => {
           const row = saved.value.value;
           const entry = row.queue.find((q) => q.workspace === workspace && q.ticket.id === id);
           if (!entry || !owns(row) || !placed.value || row.owner !== (await things.owner({}, ctx))) deny();
+          if (approve) {
+            const decision = decide(source, current(table.value), row.grant, Date.now());
+            if (!decision.allowed) refuse(decision.reason);
+          }
           // Consume atomically before any external effect, including on failure.
           await saved.update((current) => {
             if (
@@ -585,10 +606,8 @@ export default defineFacet((host, facet) => {
             )
               deny();
             current.queue = current.queue.filter((q) => q.ticket.id !== id);
-            record(
-              current,
-              `${actor} ${approve ? 'approved' : 'dismissed'} ${entry.actor} ${entry.ticket.input.operation} ${workspace}`,
-            );
+            record(current, { id, actor, workspace, scope: current.grant.scope,
+              operation: entry.ticket.input.operation }, approve ? 'approved' : 'denied');
             return current;
           }, ctx);
           return approve ? execute(ctx, row.grant.revision, entry.ticket.input, entry) : 'Dismissed';

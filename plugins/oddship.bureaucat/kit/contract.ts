@@ -7,6 +7,7 @@ import {
   arr,
   bool,
   int,
+  oneOf,
   str,
   opt,
   method,
@@ -40,6 +41,18 @@ export const Grant = obj({
 });
 export type Grant = Static<typeof Grant>;
 export const Ticket = obj({ id: str(), requester: str(), expires: int(), input: Input });
+// Only validated identifiers and connector metadata belong here. Never store
+// operation inputs, responses, exception messages or account credentials.
+export const Activity = obj({
+  id: str(),
+  time: int(),
+  actor: str(),
+  workspace: WorkspaceId,
+  scope: str(),
+  operation: str(),
+  event: oneOf('configured', 'revoked', 'requested', 'approved', 'denied', 'attempt', 'succeeded', 'failed', 'uncertain'),
+});
+export type Activity = Static<typeof Activity>;
 export const labels = app.messages({
   en: {
     title: provider.name,
@@ -51,12 +64,12 @@ export const labels = app.messages({
 });
 export const Kind = app.thing('access', {
   implements: AgentTools,
-  version: 2,
+  version: 3,
   override: true,
   placeAtLeast: admin,
   make: { atLeast: admin },
   input: obj({}),
-  state: { grant: Grant, pending: arr(Ticket), audit: arr(str()) },
+  state: { grant: Grant, pending: arr(Ticket), audit: arr(str()), activity: arr(Activity) },
   methods: {
     run: method(obj({ revision: str(), input: Input }), str()),
     decide: method(obj({ id: str(), approve: bool() }), str()),
@@ -68,7 +81,7 @@ export const Kind = app.thing('access', {
       for: 'people',
       atLeast: admin,
       label: labels.message('manage'),
-      gives: ['use', 'pending', 'audit', 'decide'],
+      gives: ['use', 'pending', 'audit', 'activity', 'decide'],
     },
   },
 });

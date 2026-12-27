@@ -31,6 +31,12 @@ pi-roam plugin install .
 
 Review and apply the plugin in Pi Roam. No other connector is required. The tests use synthetic data, not your service account.
 
+## Connect from project chat
+
+With Pi Transcript and Connector access installed, ask Pi to “Set up GitHub publishing for example/reading” in a coding project. The setup tool only accepts a repository name. The owner opens the prefilled GitHub link and selects just that repository. Use a dedicated service account with Contents write and Actions read. Enter its token in the card, never in chat.
+
+**Connect to project** creates a shared project connection for summary, pushes and workflow status. Check inherited project membership first. Pi Secrets stores the token until revoked; GitHub can expire it sooner. The existing connector contacts api.github.com to verify identity and, for direct push requests, pin the repository. Saving does not approve any push. The card does not replace existing connections. Use project settings to change or revoke them.
+
 ## Connect one resource
 
 1. As Pi owner, open **Settings → Things** in the intended workspace. Create this connector under **Agent tools**, then open its settings.
@@ -53,7 +59,13 @@ By default, requesting a comment does not post it. An independent connector may 
 
 For individually reviewed comments: Pending inputs are stored locally outside the vault. Never put secrets in them. In the requesting workspace, the Pi owner must review the requester, account, destination, item and full text and approve the request within five minutes. Each request can be used only once. Changing or revoking the grant clears outstanding requests.
 
-A timeout or other error can occur **after** the provider accepts a comment. The audit records attempts and decisions, not delivery. Check the provider before submitting another request.
+A timeout or other error can occur **after** the provider accepts a comment. An attempt or approval alone does not confirm delivery. Check the provider before submitting another request.
+
+## Results and activity
+
+Completed calls show a summary and a resource or service link when available. Links are constructed locally; opening one takes you to the service. Agent results retain the original `result` plus optional `summary` and `links`.
+
+The owner can expand **Activity** to inspect the latest 200 events by time, operation, resource, actor, workspace and reference. New events exclude input and response bodies. Earlier audit lines remain separate. If an operation changes its declared permissions, access is suspended. Review the current operations in Settings and save a new grant before resuming.
 
 ## Optional policy
 
@@ -62,3 +74,5 @@ A trusted host plugin can narrow the origin, scope and operations via `policyInf
 If offered, **Use saved account** links a compatible personal account for owner reads only. It does not copy the token, support sharing or enable agents. Revoking the link leaves the original account intact.
 
 [MIT License](../../LICENSE) · [Changelog](CHANGELOG.md)
+
+In reviewed mode, each GitHub push proposal has its own owner-only chat card. Check the target, commit and outgoing commit count, then choose **Deny** or **Approve and push** before expiry. The preview is metadata, not a file diff. Approval still rechecks the checkout and remote. A closed request alone does not confirm delivery.

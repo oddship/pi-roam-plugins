@@ -32,7 +32,7 @@ import { AgentKind, SessionControl } from '@earendil-works/pi-roam/v1/sessions';
 import { app, Agent, Owner, type Offer } from './plugin.ts';
 import { SessionRemoved } from '@earendil-works/pi-roam/v1/server/sessions';
 import { serveTrust, Trust } from './trust.ts';
-import { Book } from './book.ts';
+import { AccessProblem, Book } from './book.ts';
 
 type Context = Ctx<PiRoamPrincipal>;
 interface Adapter extends ServerCommand {
@@ -46,8 +46,9 @@ interface Adapter extends ServerCommand {
     commands: ReadonlyMap<string, ServerCommand>,
   ): Promise<Offer | undefined>;
 }
-function unavailable(): never {
-  throw forbidden('Check connector settings, session, operation, mode and expiry.');
+function unavailable(error?: unknown): never {
+  throw forbidden(error instanceof AccessProblem ? error.message :
+    'Access could not be confirmed. Check access_status and ask the owner to verify the connector in Settings.');
 }
 
 export default defineFacet((host, facet) => {
@@ -242,18 +243,20 @@ export default defineFacet((host, facet) => {
           if (deciding.has(workspace)) unavailable();
           try {
             return books.get(workspace)?.cancel(id, conversation) ?? unavailable();
-          } catch {
-            return unavailable();
+          } catch (error) {
+            return unavailable(error);
           }
         },
         request: async ({ input, conversation }, ctx) => {
           await load(workspace, ctx);
           const offer = (await offers(workspace, table.value, ctx)).find((o) => o.service === input.service);
-          if (!offer || (offer.service === 'GitHub' && inherited(workspace))) unavailable();
+          if (!offer) unavailable();
+          if (offer.service === 'GitHub' && inherited(workspace))
+            throw forbidden('Project access already exists. Check access_status for the effective permissions.');
           try {
             return book(workspace).request(offer, input, conversation);
-          } catch {
-            return unavailable();
+          } catch (error) {
+            return unavailable(error);
           }
         },
       };
@@ -333,7 +336,7 @@ export default defineFacet((host, facet) => {
                 const shared = book(project);
                 shared.tickets = [saved];
                 b.tickets = b.tickets.filter(row => row !== t);
-                b.history = [...draft.history.map(line => `Project · ${line}`), ...b.history.slice(0, 49)];
+                b.history = [...draft.history.map(event => ({ ...event, project: true })), ...b.history.slice(0, 49)];
                 shared.changed();
                 b.changed();
               } else if (next) {
@@ -342,8 +345,8 @@ export default defineFacet((host, facet) => {
                 b.changed();
               } else source.decide(id, action);
             } else b.decide(id, action, current, mode, minutes);
-          } catch {
-            unavailable();
+          } catch (error) {
+            unavailable(error);
           } finally {
             deciding.delete(target);
             deciding.delete(workspace);
@@ -369,7 +372,7 @@ export default defineFacet((host, facet) => {
                 );
               }, ctx);
             } catch {
-              b.history = ['Agent notification failed. Continue in chat.', ...b.history.slice(0, 49)];
+              b.history = [{ at: Date.now(), action: 'Agent notification failed. Continue in chat.' }, ...b.history.slice(0, 49)];
               b.changed();
             }
           }

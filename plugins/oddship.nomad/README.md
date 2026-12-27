@@ -43,6 +43,12 @@ With **Connector access** (`oddship.access`), a shared service account can enabl
 
 This connector cannot modify the service. Enabling a read authorizes each eligible caller to run it without another owner prompt. This also applies to sensitive reads where offered. Start with **summary** only.
 
+## Results and activity
+
+Completed calls show a summary and a resource or service link when available. Links are constructed locally; opening one takes you to the service. Agent results retain the original `result` plus optional `summary` and `links`.
+
+The owner can expand **Activity** to inspect the latest 200 events by time, operation, resource, actor, workspace and reference. New events exclude input and response bodies. Earlier audit lines remain separate. If an operation changes its declared permissions, access is suspended. Review the current operations in Settings and save a new grant before resuming.
+
 ## Optional policy
 
 A trusted host plugin can narrow the origin, scope and operations via `policyInfo` in `kit/registry.ts`. A policy cannot grant access. Conflicting or invalid policies block use. Changes suspend an existing managed grant until its policy matches again. Revoke before switching to independent use.

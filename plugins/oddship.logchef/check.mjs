@@ -6,7 +6,10 @@ import { BACKGROUND_CONTEXT, until, withAbortSignal } from '@earendil-works/pi-r
 import { OneThing } from '@earendil-works/pi-roam/v1/server';
 import { owner, person, Place, TEST_PLACES, testServer, thingsStore, within } from '@earendil-works/pi-roam/v1/testing';
 import { Kind, Manage } from './kit/contract.ts';
+import { reasons, recovery } from './kit/problems.ts';
+import { decide, fingerprint, fresh } from './kit/permissions.ts';
 import { limits, matches } from './kit/limits.ts';
+import { present } from './kit/result.ts';
 import { provider } from './plugin.ts';
 
 const ctx = withAbortSignal(AbortSignal.timeout(45000), BACKGROUND_CONTEXT);
@@ -30,6 +33,41 @@ const summary = provider.operations.summary.request(scope, { operation: 'summary
 const writes = Object.keys(provider.operations).filter((key) => provider.operations[key].write);
 const reviewInput = (operation) => ({ operation, item: '3', text: 'Reviewed message' });
 
+assert.equal(recovery({ kind: 'failed', error: token }, 'fallback'), 'fallback');
+assert.equal(recovery({ kind: 'failed', error: `${token} ${reasons.expired}` }, 'fallback'), reasons.expired);
+
+// Neither a remote URL nor an unverified outcome can create a destination.
+{
+  const binding = { origin, scope };
+  const wire = JSON.stringify({ ...summary.project(data), url: 'https://other.example.org/' });
+  const read = { operation: 'summary' };
+  const output = present(binding, read, wire);
+  assert.equal(output.result, wire);
+  assert.ok(output.summary.includes(scope));
+  const web = provider.name === 'GitHub' ? 'https://github.com' : origin;
+  const path = { GitHub: '/team/project', GitLab: '/team/project', Gitea: '/team/project', Nomad: '/ui/jobs/job@default' }[provider.name] ?? '/';
+  assert.equal(output.links[0].href, web + path);
+  for (const bad of ['javascript:alert(1)', 'https://user:pass@example.org', origin + '/path', 'http://example.org'])
+    assert.deepEqual(present({ origin: bad, scope }, read, wire), { result: wire });
+  assert.deepEqual(present({ origin, scope: '../bad' }, read, wire), { result: wire });
+  for (const operation of writes) {
+    const input = reviewInput(operation);
+    for (const result of ['Pending owner approval', 'Dismissed', '{"posted":false}'])
+      assert.deepEqual(present(binding, input, result), { result });
+    const posted = present(binding, input, '{"posted":true}');
+    assert.match(posted.summary, /Comment posted/);
+    assert.equal(new URL(posted.links[0].href).origin, web);
+    assert.equal(present(binding, { ...input, item: '../bad' }, posted.result).links, undefined);
+  }
+  if (provider.name === 'LogChef')
+    assert.match(present(binding, { operation: 'count' }, '{"matches":23}').summary, /23 matching events/);
+  if (provider.name === 'Mattermost') {
+    const id = 'a'.repeat(26);
+    const posts = present(binding, { operation: 'messages' }, JSON.stringify([{ id }, { id: '../bad' }]));
+    assert.deepEqual(posts.links, [{ label: 'Message 1', href: `${web}/_redirect/pl/${id}` }]);
+  }
+}
+
 // Policies cross a plugin boundary: type annotations cannot validate their runtime shape.
 const policy = (changes) => ({
   plugin: 'example.policy',
@@ -51,10 +89,41 @@ const empty = limits(provider, [policy({ scopes: [] })]);
 assert.ok(!empty.provider?.valid(scope));
 assert.ok(!matches(empty, revision));
 
+// The broker and the executor must agree even for grants created before the upgrade.
+const selected = ['summary'];
+const legacy = { revision: randomUUID(), operations: selected, scope, expires: 0, shared: true, requests: true };
+const signed = { ...legacy, revision: legacy.revision + '~' + fingerprint(provider, selected) };
+const session = { id: 'one', operations: selected, expires: 20, mode: 'read' };
+const call = { agent: true, operation: 'summary', session };
+const check = (source, grant, input) => decide(source, limits(source, []), grant, 10, input);
+assert.ok(fresh(provider, { ...legacy, operations: Object.keys(provider.operations) }));
+assert.ok(check(provider, signed, call).allowed);
+assert.ok(decide(provider, managed, { ...signed, revision: managed.key + signed.revision }, 10, call).allowed);
+assert.equal(decide(provider, managed, signed, 10, call).reason, 'policy');
+assert.equal(check(provider, { ...signed, expires: 10 }, call).reason, 'expired');
+assert.equal(check(provider, signed, { ...call, session: { ...session, expires: 10 } }).reason, 'session');
+assert.equal(check(provider, signed, { ...call, session: { ...session, mode: 'other' } }).reason, 'session');
+assert.equal(check(provider, signed, { ...call, review: { lease: 'old' } }).reason, 'session');
+assert.equal(check(provider, signed, { ...call, operation: 'constructor' }).reason, 'operation');
+assert.equal(check(provider, { ...signed, revision: signed.revision + '~' }).reason, 'changed');
+assert.equal(check(provider, { ...signed, operations: ['summary', 'summary'] }).reason, 'changed');
+const updated = (delta) => ({ ...provider, operations: { ...provider.operations,
+  summary: { ...provider.operations.summary, ...delta } } });
+for (const delta of [{ authorityVersion: 2 }, { description: 'Expanded' }, { write: true }, { sensitive: true }]) {
+  for (const grant of [legacy, signed]) {
+    assert.equal(check(updated(delta), grant).reason, 'changed'); // no broker offer
+    assert.equal(check(updated(delta), grant, call).reason, 'changed'); // even with a lease
+  }
+}
+assert.ok(check({ ...provider, operations: { summary: provider.operations.summary } }, signed, call).allowed);
+const changed = updated({ authorityVersion: 2 });
+assert.ok(check(changed, { ...signed, revision: randomUUID() + '~' + fingerprint(changed, selected) }, call).allowed);
+
 const original = globalThis.fetch;
 const calls = [];
 let expectedWrite;
 let rejectWrite = false;
+let rejectRead = false;
 let server;
 try {
   server = await testServer({ plugins: [import.meta.dirname, TEST_PLACES] }, ctx);
@@ -73,6 +142,7 @@ try {
     assert.equal(init.method, 'GET');
     if (url === origin + provider.identity.path) return Response.json(identity);
     assert.equal(url, origin + summary.path);
+    if (rejectRead) throw Error('Simulated read error');
     return Response.json({ ...data, extra: 'not-for-display' });
   };
   await server.host.root(async (root) => {
@@ -87,7 +157,7 @@ try {
   const workspace = await place('Example', destination);
   const session = await place('Child', workspace);
   const thing = await db.make({ kind: Kind.name, workspace, name: provider.name, input: {}, by }, ctx);
-  let moveRevision;
+  let moveRevision, beforeRestart;
   const client = await server.client(me, ctx);
   const guest = await server.client(await person(server, { name: 'Guest', in: [workspace, destination] }, ctx), ctx);
   const viewer = await server.client(
@@ -134,10 +204,21 @@ try {
     }
     assert.deepEqual(calls, []);
     const personal = await configure({});
+    assert.equal(personal.split('~')[1], fingerprint(provider, ['summary']));
+    const stale = personal.split('~')[0] + '~' + fingerprint(changed, ['summary']);
+    await assert.rejects(() => read(ref, stale, root));
+    assert.deepEqual(calls, ['GET']); // no provider dispatch under stale revision
     await assert.rejects(() => ref.run({ revision: personal, input: { operation: 'other' } }, root));
     const result = await read(ref, personal, root);
     assert.deepEqual(JSON.parse(result), summary.project(data));
-    assert.ok(!JSON.stringify([ref.grant.value, ref.audit.value, result]).includes(token));
+    const latest = (event, id) => until(ref.activity, (list) => list[0]?.event === event && (!id || list[0].id === id), within(event, root));
+    const history = await latest('succeeded');
+    assert.deepEqual(history.map(e => e.event), ['succeeded', 'attempt', 'configured']);
+    assert.equal(history[0].operation, 'summary');
+    assert.equal(history[0].workspace, workspace);
+    assert.equal(history[0].scope, scope);
+    assert.equal(history[0].id, history[1].id);
+    assert.ok(!JSON.stringify([ref.grant.value, ref.audit.value, history, result]).includes(token));
     await asGuest(workspace, async (other, c) => {
       assert.equal(other.grant.value.scope, '');
       await assert.rejects(() => read(other, personal, c));
@@ -149,6 +230,8 @@ try {
       const other = await c.get(Kind.contract, { workspace, thing });
       assert.equal(other.run, undefined);
       assert.equal(other.decide, undefined);
+      assert.equal(other.activity, undefined);
+      assert.equal(other.audit, undefined);
     }, ctx);
     await asAgent(async (other, c) => {
       assert.equal(other.grant.value.scope, '');
@@ -157,12 +240,25 @@ try {
     assert.equal(calls.length, 3);
     await asGuest(workspace, async (other, c) => {
       assert.equal(other.decide, undefined);
+      assert.equal(other.activity, undefined);
+      assert.equal(other.audit, undefined);
       await until(other.grant, (g) => g.revision === shared, within('shared grant', c));
       assert.equal(other.grant.value.scope, scope);
       assert.ok(!JSON.stringify(other.grant.value).includes(email));
       if (provider.name === 'LogChef') assert.equal(other.grant.value.identity, 'LogChef account');
       assert.equal(await read(other, shared, c), result);
+      rejectRead = true;
+      await assert.rejects(() => read(other, shared, c));
+      rejectRead = false;
+      const failed = await latest('failed');
+      assert.equal(failed[1].event, 'attempt');
+      assert.equal(failed[0].id, failed[1].id);
       for (const operation of writes) {
+        await other.run({ revision: shared, input: reviewInput(operation) }, c);
+        const [request] = await until(ref.pending, (list) => list.length === 1, within('denial request', root));
+        await ref.decide({ id: request.id, approve: false }, root);
+        const denied = await latest('denied', request.id);
+        assert.deepEqual(denied.filter(e => e.id === request.id).map(e => e.event), ['denied', 'requested']);
         for (const fail of [false, true]) {
           const input = reviewInput(operation);
           const before = calls.length;
@@ -179,6 +275,11 @@ try {
           assert.equal(expectedWrite, undefined);
           assert.deepEqual(calls.slice(before), ['POST']);
           await until(ref.pending, (list) => !list.length, within('consumed approval', root));
+          const outcome = fail ? 'uncertain' : 'succeeded';
+          const entries = (await latest(outcome, ticket.id)).filter(e => e.id === ticket.id);
+          assert.deepEqual(entries.map(e => e.event), [outcome, 'attempt', 'approved', 'requested']);
+          assert.equal(entries[0].actor, ticket.requester);
+          assert.notEqual(entries[2].actor, ticket.requester);
         }
       }
     });
@@ -194,6 +295,11 @@ try {
     const active = await configure({});
     await api.revoke({ workspace, thing, revision: active }, root);
     await until(ref.grant, (row) => !row.scope, within('revocation', root));
+    const retained = await latest('revoked');
+    assert.ok(retained.some(e => e.event === 'failed'));
+    for (const text of [token, 'Reviewed message', 'not-for-display', 'Simulated lost reply', 'Simulated read error'])
+      assert.ok(!JSON.stringify(retained).includes(text));
+    assert.deepEqual(ref.audit.value, []);
     await assert.rejects(() => read(ref, active, root));
     moveRevision = await configure({ shared: true, agents: true });
   }, ctx);
@@ -210,6 +316,7 @@ try {
     const moved = await root.get(Kind.contract, { workspace: destination, thing });
     await until(moved.grant, (g) => g.revision === moveRevision, within('moved grant', root));
     assert.deepEqual(moved.grant.value.operations, []);
+    beforeRestart = moved.activity.value;
     await assert.rejects(() => read(moved, moveRevision, root));
   }, ctx);
   await asGuest(destination, async (other, c) => {
@@ -219,6 +326,14 @@ try {
     await assert.rejects(() => read(other, moveRevision, c));
   });
   assert.equal(calls.length, beforeMove);
+  assert.deepEqual(server.errors, []);
+  server = await server.restart(ctx);
+  const restored = await server.client(me, ctx);
+  await restored.root(async (root) => {
+    const ref = await root.get(Kind.contract, { workspace: destination, thing });
+    const history = await until(ref.activity, entries => entries.length > 0, within('restored activity', root));
+    assert.deepEqual(history, beforeRestart);
+  }, ctx);
   assert.deepEqual(server.errors, []);
   console.log(provider.name, 'passed');
 } finally {

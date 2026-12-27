@@ -5,12 +5,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
-const common = ['server.ts', 'worker.ts', 'web.tsx', 'kit/contract.ts', 'check.mjs', 'plugin.ts'];
+const common = ['server.ts', 'worker.ts', 'web.tsx', 'kit/contract.ts', 'kit/result.ts', 'check.mjs', 'plugin.ts'];
 const targets = ['gitea', 'gitlab'];
 function render(service, file) {
   assert.ok(targets.includes(service) && common.includes(file));
   const source = readFileSync(join(import.meta.dirname, file), 'utf8');
   if (file !== 'plugin.ts') return source
+    .replace('Point to Approve and push in chat and wait for the owner.', 'Wait for the owner to approve the exact push separately.')
     .replace(/^\/\/ GitHub only\n[\s\S]*?^\/\/ End GitHub only\n/gm, '')
     .replace(/^    \{\/\* GitHub only \*\/\}\n[\s\S]*?^    \{\/\* End GitHub only \*\/\}\n/gm, '');
   return source

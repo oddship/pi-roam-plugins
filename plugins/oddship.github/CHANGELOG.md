@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+- Show operation summaries, trusted service links and owner-only structured activity. Preserve earlier audit entries.
+- Suspend grants when selected operation definitions change. Explain how to renew or correct access.
+- Show the full proposed change and expandable request details before approving a write.
 - Guide agents to check checkout history, distinguish reviewed and direct pushes, and verify the remote tip.
 - Let the owner share indefinite GitHub push trust across matching sessions in one coding project. Session scope remains the default.
+
+- Review a GitHub push in chat with owner-only Deny and Approve and push actions.
+- Add an owner-only publishing form in project chat and prefilled fine-grained token links. Existing connections are unchanged.
 
 ## [0.4.0]
 

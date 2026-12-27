@@ -63,7 +63,12 @@ const read = readBook.request(offer, { ...draft, mode: undefined, operations: ['
 assert.equal(readBook.tickets[0].mode, 'read');
 assert.throws(() => readBook.decide(read.id, 'allow', offer, 'write', 5));
 readBook.decide(read.id, 'deny');
-assert.throws(() => readBook.request(offer, draft));
+assert.throws(() => readBook.request(offer, draft), /Do not repeat/);
+assert.equal(readBook.history[0].action, 'Denied');
+assert.equal(readBook.history[0].ticket, read.id);
+assert.ok(!JSON.stringify(readBook.history).includes(draft.reason));
+assert.throws(() => new Book(() => {}).request({ ...offer, expires: 1 }, draft), /renew/);
+assert.throws(() => new Book(() => {}).request(offer, { ...draft, operations: ['bad'] }), /access_status/);
 const github = { ...offer, service: 'GitHub', reads: ['summary'], writes: ['push', 'comment'],
   pushBranch: 'main', pushRepository: 'https://github.com/team/demo.git', pushFolder: '/fixture' };
 for (const [source, operations, mode] of [

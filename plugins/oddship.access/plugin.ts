@@ -91,9 +91,15 @@ export const Agent = app.remote('agent', {
     request: method(obj({ input: Request, conversation: opt(ConversationKey) }), Reply),
   },
 });
+// Owner-only metadata. Do not copy the reason, identity or any remote payload.
+export const AccessEvent = obj({
+  at: int(), action: str(), ticket: opt(str()), service: opt(str()), scope: opt(str()),
+  mode: opt(Mode), operations: opt(operations), project: opt(bool()),
+});
+export type AccessEvent = Static<typeof AccessEvent>;
 export const Owner = app.remote('owner', {
-  ...base, version: 4,
-  state: { tickets: arr(Ticket), projectTickets: arr(Ticket), history: arr(str()) },
+  ...base, version: 5,
+  state: { tickets: arr(Ticket), projectTickets: arr(Ticket), history: arr(AccessEvent) },
   methods: {
     decide: method(
       obj({

@@ -3,7 +3,7 @@ import { agentTool, defineFacet, type WorkspaceId } from '@earendil-works/pi-roa
 import { PickRow, RowList, RowNote, useAction, useHeld, useMe, type Held } from '@earendil-works/pi-roam/v1/web';
 import { toolCard, type ItemCall } from '@earendil-works/pi-roam/v1/web/transcript';
 import { useEffect, useState } from 'react';
-import { canTrust, name, Owner, type Mode, type Ticket } from './plugin.ts';
+import { canTrust, name, Owner, type AccessEvent, type Mode, type Ticket } from './plugin.ts';
 import { Button } from './ui.tsx';
 import css from './ui.module.css';
 
@@ -32,7 +32,7 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
         ),
       );
   };
-  if (ticket.expires && now >= ticket.expires) return <RowNote>Expired</RowNote>;
+  if (ticket.expires && now >= ticket.expires) return <RowNote>Expired. Check current access before requesting a new grant.</RowNote>;
   const reads = ticket.operations.filter((k) => offer.reads.includes(k));
   const options = (Object.keys(labels) as Mode[]).filter((k) =>
     k === 'read' ? reads.length : k === 'ask' ? ticket.mode !== 'read' : ticket.mode === 'write',
@@ -40,7 +40,7 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
   return (
     <section data-access-review="" className={css.card}>
       <strong>
-        {offer.service} · <bdi>{offer.scope}</bdi>
+        {active ? 'Access granted' : 'Review access'} · {offer.service} · <bdi>{offer.scope}</bdi>
       </strong>
       <span>
         <bdi>{offer.identity}</bdi> · <bdi>{offer.origin}</bdi>
@@ -83,7 +83,7 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
               onPick={value => { if (!pending) setScope(value); }}
             />}
           </RowList>
-          <span>Allow: {(mode === 'read' ? reads : ticket.operations).join(', ')}</span>
+          {mode !== ticket.mode && <span>Allow: {(mode === 'read' ? reads : ticket.operations).join(', ')}</span>}
           {!!offer.expires && <span>Connector expires {new Date(offer.expires).toLocaleString()}.</span>}
         </>
       )}
@@ -99,7 +99,14 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
       {ticket.expires !== 0 && <span>
         {active ? 'Access' : 'Request'} expires {new Date(ticket.expires).toLocaleTimeString()}.
       </span>}
-      {error && <span role="alert">Could not confirm. Check current access before retrying.</span>}
+      <details>
+        <summary>Request details</summary>
+        <div>Request ID: {ticket.id}</div>
+        <div>Connector: <bdi>{offer.thing}</bdi></div>
+        <div>Reads: {reads.join(', ') || 'None'}</div>
+        <div>Writes: {mode === 'read' ? 'None' : ticket.operations.filter(k => offer.writes.includes(k)).join(', ') || 'None'}</div>
+      </details>
+      {error && <span role="alert">Decision not confirmed. Check session access history and whether the connector or request expired.</span>}
       <div className={css.actions}>
         {active ? (
           <Button disabled={pending} onClick={() => decide('revoke')}>
@@ -119,22 +126,30 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
     </section>
   );
 }
+function Activity({ event }: { event: AccessEvent }) {
+  return <RowNote>
+    {new Date(event.at).toLocaleString()} · {event.project && 'Project · '}{event.action}
+    {event.service && <> · {event.service} · <bdi>{event.scope}</bdi></>}
+    {event.mode && <> · {labels[event.mode]} · {event.operations?.join(', ')}</>}
+  </RowNote>;
+}
 function Live({ workspace, id }: { workspace: WorkspaceId; id: string }) {
   const remote = useHeld(Owner, { workspace }, fields);
   if (remote.kind !== 'ready')
     return <RowNote>{remote.kind === 'loading' ? 'Checking request…' : 'Access review unavailable.'}</RowNote>;
   const t = [...remote.held.data.tickets, ...remote.held.data.projectTickets].find(t => t.id === id);
+  const last = remote.held.data.history.find(event => event.ticket === id);
   return (
     <>
       {t ? (
         <Review key={`${id}:${t.active}`} ticket={t} held={remote.held} />
       ) : (
-        <RowNote>Request closed or expired.</RowNote>
+        <RowNote>Request closed{last && !['Allowed', 'Requested', 'Trusted indefinitely', 'Restored trust'].includes(last.action) ? ` · ${last.action}` : ' or expired.'}</RowNote>
       )}
       <details>
         <summary>Session access history</summary>
         {remote.held.data.history.map((event, i) => (
-          <RowNote key={i}>{event}</RowNote>
+          <Activity key={i} event={event} />
         ))}
       </details>
     </>

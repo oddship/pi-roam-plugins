@@ -5,7 +5,8 @@
   "description": "Share scoped GitHub operations with people and session agents.",
   "requires": [
     "pi.secrets",
-    "pi.harness"
+    "pi.harness",
+    "pi.transcript"
   ],
   "icon": "apps"
 }

@@ -18,6 +18,8 @@ export interface Provider {
       description: string;
       write?: boolean;
       sensitive?: boolean;
+      // Increment when request semantics change without a description or flag change.
+      authorityVersion?: number;
       request(scope: string, input: Input): { path: string; body?: unknown; project(data: unknown): unknown };
     }
   >;

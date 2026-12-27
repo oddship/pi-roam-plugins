@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Show operation summaries, trusted service links and owner-only structured activity. Preserve earlier audit entries.
+- Suspend grants when selected operation definitions change. Explain how to renew or correct access.
+- Show the full proposed change and expandable request details before approving a write.
 - Guide agents to check checkout history, distinguish reviewed and direct pushes, and verify the remote tip.
 ## [0.4.0]
 
