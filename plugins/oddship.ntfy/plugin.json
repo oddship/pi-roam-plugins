@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "oddship.ntfy",
+	"version": "0.1.0",
+	"title": "ntfy",
+	"requires": ["pi.harness", "pi.sessions", "pi.secrets", "pi.transcript"],
+	"description": "Manage automatic replies and agent-triggered alerts across named ntfy topics."
+}
