@@ -21,7 +21,9 @@ import {
   testModelProvider,
 } from '@earendil-works/pi-roam/v1/testing';
 import { Agent, Owner } from './plugin.ts';
-const direct = process.argv.includes('--direct');
+const project = process.argv.includes('--project');
+const forever = project || process.argv.includes('--forever');
+const direct = forever || process.argv.includes('--direct');
 const service = process.argv[2] ?? 'Gitea';
 assert.ok(['GitHub', 'GitLab', 'Gitea'].includes(service));
 const connector = `../oddship.${service.toLowerCase()}`;
@@ -107,20 +109,24 @@ try {
     ctx,
   );
   const provider = await testModelProvider(server, { workspace: db.pi, by: me, script: ['Ready'] }, ctx);
-  const workspace = await db.makeWorkspace(
+  const parent = project ? await db.makeWorkspace({ workspace: db.pi, kind: 'pi.coding.project',
+    name: 'Test project', by, input: { folder: folder } }, ctx) : db.pi;
+  const makeSession = (base = parent, path = folder) => db.makeWorkspace(
     {
-      workspace: db.pi,
+      workspace: base,
       kind: SessionWorkspace.name,
       by,
       name: 'Push test',
       input: {
         model: { provider, model: 'faux-1', thinking: 'off' },
-        location: { kind: 'folder', location: { machine, folder } },
+        location: { kind: 'folder', location: { machine, folder: path } },
       },
     },
     ctx,
   );
-  const thing = await db.make({ kind: Kind.name, workspace, name: service, input: {}, by }, ctx);
+  const workspace = await makeSession();
+  const home = project ? parent : workspace;
+  const thing = await db.make({ kind: Kind.name, workspace: home, name: service, input: {}, by }, ctx);
   let repoId = 42;
   globalThis.fetch = async (url) => {
     if (url === `${origin}${prefix}/user`) return Response.json({ login: 'fixture', username: 'fixture' });
@@ -130,6 +136,8 @@ try {
     );
     return Response.json({ id: repoId, full_name: scope, path_with_namespace: 'team/sub/project' });
   };
+  const sibling = project ? await makeSession() : workspace;
+  let trustedId;
   const client = await server.client(me, ctx);
   await client.root(async (root) => {
     const manager = await root.get(Manage, {});
@@ -149,9 +157,9 @@ try {
       expires: 0,
     };
     await assert.rejects(
-      manager.configure({ workspace, thing, token, grant: { ...grant, requests: false, agents: true } }, root),
+      manager.configure({ workspace: home, thing, token, grant: { ...grant, requests: false, agents: true } }, root),
     );
-    await manager.configure({ workspace, thing, token, grant }, root);
+    await manager.configure({ workspace: home, thing, token, grant }, root);
     await until(account.grant, (g) => !!g.revision, within('configured', root));
     await server.host.root(
       async (worker) => {
@@ -161,13 +169,20 @@ try {
         const input = { service, scope, operations, mode, reason: 'Publish the test branch' };
         if (!direct) await assert.rejects(broker.request({ input: { ...input, mode: 'write' } }, worker));
         const { id } = await broker.request({ input }, worker);
-        await review.decide({ id, action: 'allow', mode, minutes: 5 }, root);
+        if (project) {
+          await until(review.tickets, ts => ts.some(t => t.id === id), within('pending request', root));
+          assert.equal(review.tickets.value[0].offer.project, parent);
+          await assert.rejects(review.decide({ id, action: 'allow', mode, minutes: 5, project: parent }, root));
+          await assert.rejects(review.decide({ id, action: 'allow', mode, minutes: 0, project: db.pi }, root));
+        }
+        await review.decide({ id, action: 'allow', mode, minutes: forever ? 0 : 5, ...(project && { project: parent }) }, root);
         await until(api.grant, (g) => g.operations.includes('push'), within('session access', worker));
         if (!direct) assert.ok(!Object.hasOwn(api.grant.value, 'pushBranch'));
         const change = { operation: 'push', branch: 'main', commit };
         const propose = () => api.run({ revision: id, input: change }, worker);
         await assert.rejects(account.run({ revision: account.grant.value.revision, input: change }, root));
         if (direct) {
+          if (forever) assert.equal(api.grant.value.expires, 0);
           assert.equal(api.grant.value.pushBranch, 'main');
           await assert.rejects(api.run({ revision: id, input: { ...change, branch: 'other' } }, worker));
           repoId = 43;
@@ -190,10 +205,20 @@ try {
             'next',
           );
           change.commit = git('-C', folder, 'rev-parse', 'HEAD');
-          assert.match(await propose(), /Verified/);
+          if (project) {
+            await server.host.root(async other => {
+              const broker = await other.get(Agent, { workspace: sibling });
+              const inherited = await other.get(Kind.contract, { workspace: sibling, thing });
+              const status = await broker.list({}, other);
+              assert.equal(status.services.find(s => s.service === service).active.project, true);
+              await until(inherited.grant, g => g.pushBranch === 'main', within('inherited grant', other));
+              assert.match(await inherited.run({ revision: id, input: change }, other), /Verified/);
+            }, ctx, { principal: { kind: 'worker', session: sibling } });
+          } else assert.match(await propose(), /Verified/);
           assert.equal(pushes, 2);
           assert.equal(git('-C', remote, 'rev-parse', 'refs/heads/main'), change.commit);
           assert.equal(account.pending.value.length, 0);
+          if (forever) { trustedId = id; return; }
           await review.decide({ id, action: 'revoke' }, root);
           await assert.rejects(propose());
           return;
@@ -221,6 +246,30 @@ try {
       { principal: { kind: 'worker', session: workspace } },
     );
   }, ctx);
+  if (forever) {
+    const status = (workspace = sibling) => server.host.root(async worker => {
+      const broker = await worker.get(Agent, { workspace });
+      return (await broker.list({}, worker)).services.find(s => s.service === service)?.active;
+    }, ctx, { principal: { kind: 'worker', session: workspace } });
+    if (project) {
+      assert.equal((await status()).expires, 0);
+      assert.equal((await status(await makeSession())).expires, 0);
+      assert.equal(await status(await makeSession(parent, temp)), undefined);
+      assert.equal(await status(await makeSession(db.pi)), undefined);
+    }
+    server = await server.restart(ctx);
+    assert.deepEqual(await status(), { ...(project && { project: true }), mode: 'write', operations: ['summary', 'push'], expires: 0 });
+    const ownerClient = await server.client(me, ctx);
+    await ownerClient.root(async root => {
+      const review = await root.get(Owner, { workspace: sibling });
+      if (project) await until(review.projectTickets, ts => ts.some(t => t.id === trustedId), within('project trust', root));
+      await review.decide({ id: trustedId, action: 'revoke', ...(project && { project: parent }) }, root);
+    }, ctx);
+    assert.equal(await status(), undefined);
+    server = await server.restart(ctx);
+    assert.equal(await status(), undefined);
+    console.log('Trust survived restart; revocation survived second restart');
+  }
   assert.deepEqual(server.errors, []);
   console.log(
     service,

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Let the owner share indefinite GitHub push trust across matching sessions in one coding project. Session scope remains the default.
+
 ## [0.4.0]
 
 - Support explicit, branch-scoped direct push sessions. Existing grants do not gain push authority.

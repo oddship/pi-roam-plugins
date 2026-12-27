@@ -6,6 +6,7 @@ import {
   defineFacet,
   deny,
   forbidden,
+  Workspace,
   sessionOf,
   until,
   type Ctx,
@@ -20,6 +21,7 @@ import {
   callerKey, OneThing, SessionAccess,
   ServerCommands,
   ServerRuntime,
+  WorkspaceKindOf,
   Things,
   type ServerCommand,
 } from '@earendil-works/pi-roam/v1/server';
@@ -29,6 +31,7 @@ import { destination, transfer, validateBranch, type Change } from './git.ts';
 import { AgentKind, SessionControl } from '@earendil-works/pi-roam/v1/sessions';
 import { app, Agent, Owner, type Offer } from './plugin.ts';
 import { SessionRemoved } from '@earendil-works/pi-roam/v1/server/sessions';
+import { serveTrust, Trust } from './trust.ts';
 import { Book } from './book.ts';
 
 type Context = Ctx<PiRoamPrincipal>;
@@ -48,6 +51,20 @@ function unavailable(): never {
 }
 
 export default defineFacet((host, facet) => {
+  serveTrust(host);
+  // Session eligibility is refreshed by access_status/request. Never copy a project
+  // grant into a session: revocation must also invalidate already-open leases.
+  const eligible = new Map<WorkspaceId, Offer>();
+  function inherited(workspace: WorkspaceId) {
+    const o = eligible.get(workspace);
+    if (!o?.project) return;
+    return books.get(o.project)?.tickets.find(({ offer: p, active, expires }) => active && expires === 0 &&
+      p.project === o.project && p.scope === o.scope && p.identity === o.identity && p.origin === o.origin &&
+      p.thing === o.thing && p.revision === o.revision && p.pushFolder === o.pushFolder &&
+      p.pushBranch === o.pushBranch && p.pushRepository === o.pushRepository);
+  }
+  const loaded = new Map<WorkspaceId, Promise<void>>();
+  const deciding = new Set<WorkspaceId>();
   const books = new Map<WorkspaceId, Book>();
   const listeners = new Map<WorkspaceId, Set<() => void>>();
   const timers = new Map<WorkspaceId, ReturnType<typeof setTimeout>>();
@@ -65,7 +82,7 @@ export default defineFacet((host, facet) => {
     if (found) return found;
     const b = new Book(() => {
       clearTimeout(timers.get(workspace));
-      const next = Math.min(...b.tickets.map((t) => t.expires));
+      const next = Math.min(...b.tickets.map((t) => t.expires || Infinity));
       if (Number.isFinite(next))
         timers.set(
           workspace,
@@ -74,16 +91,39 @@ export default defineFacet((host, facet) => {
       else timers.delete(workspace);
       timers.get(workspace)?.unref();
       for (const update of listeners.get(workspace) ?? []) update();
+      for (const [session, offer] of eligible) if (offer.project === workspace)
+        for (const update of listeners.get(session) ?? []) update();
     });
     books.set(workspace, b);
     return b;
   }
-  facet.contribute(SessionRemoved, async (session) => {
+  async function load(workspace: WorkspaceId, ctx: Context) {
+    const existing = loaded.get(workspace);
+    if (existing) return existing;
+    const b = book(workspace);
+    const opening = (async () => {
+      const store = await ctx.get(Trust, {});
+      const { ticket } = await store.read({ workspace }, ctx);
+      if (!ticket) return;
+      const kind = (await ctx.get(WorkspaceKindOf, { workspace })).kind.value;
+      if (books.get(workspace) === b) b.restore(kind === 'pi.coding.project'
+        ? { ...ticket, offer: { ...ticket.offer, project: workspace } } : ticket);
+    })();
+    loaded.set(workspace, opening);
+    try { await opening; } catch (error) {
+      if (loaded.get(workspace) === opening) loaded.delete(workspace);
+      throw error;
+    }
+  }
+  facet.contribute(SessionRemoved, async (session, ctx) => {
+    eligible.delete(session);
+    loaded.delete(session);
     clearTimeout(timers.get(session));
     timers.delete(session);
     books.delete(session);
     for (const update of listeners.get(session) ?? []) update();
     listeners.delete(session);
+    await (await ctx.get(Trust, {})).save({ workspace: session }, ctx);
   });
   async function checkout(ctx: Context, workspace: WorkspaceId) {
     const session = sessionOf(workspace);
@@ -120,12 +160,15 @@ export default defineFacet((host, facet) => {
     async run() {
       return { protocol: 1 };
     },
-    lease(workspace: WorkspaceId, thing: ThingId, revision: string) {
-      const t = books
+    lease(workspace: WorkspaceId, thing: ThingId, revision: string, project?: WorkspaceId) {
+      const local = books
         .get(workspace)
         ?.tickets.find(
-          (t) => t.active && t.offer.thing === thing && t.offer.revision === revision && t.expires > Date.now(),
+          (t) => t.active && t.offer.thing === thing && t.offer.revision === revision && (!t.expires || t.expires > Date.now()),
         );
+      const shared = project && inherited(workspace);
+      const t = local ?? (shared && shared.offer.project === project && shared.offer.thing === thing &&
+        shared.offer.revision === revision ? shared : undefined);
       return t ? { id: t.id, mode: t.mode, operations: t.operations, expires: t.expires, pushFolder: t.offer.pushFolder } : undefined;
     },
   };
@@ -153,6 +196,15 @@ export default defineFacet((host, facet) => {
       }
       if (offer && key === `oddship-adapter:${offer.service}` && offer.thing === thing) result.push(offer);
     }
+    const github = result.find(o => o.service === 'GitHub' && o.pushFolder && o.project && !o.expires &&
+      o.writes.includes('push') && o.reads.includes('summary'));
+    const previous = inherited(workspace);
+    if (github?.project) {
+      await load(github.project, ctx);
+      eligible.set(workspace, github);
+    } else eligible.delete(workspace);
+    if (previous !== inherited(workspace))
+      for (const update of listeners.get(workspace) ?? []) update();
     return result;
   }
   host.serve(
@@ -161,12 +213,15 @@ export default defineFacet((host, facet) => {
       const table = self.registry(ServerCommands);
       return {
         list: async (_, ctx) => {
+          await load(workspace, ctx);
           const available = await offers(workspace, table.value, ctx);
           const b = books.get(workspace);
           b?.reconcile(available);
           return {
             services: available.map(({ service, scope, reads, writes, direct, pushBranch, expires, revision }) => {
-              const t = b?.tickets.find((row) => row.offer.service === service && row.offer.revision === revision);
+              const local = b?.tickets.find((row) => row.offer.service === service && row.offer.revision === revision);
+              const shared = !local?.active && service === 'GitHub' ? inherited(workspace) : undefined;
+              const t = shared ?? local;
               return {
                 service,
                 scope,
@@ -177,14 +232,15 @@ export default defineFacet((host, facet) => {
                 expires,
                 blocked: b?.blocked(service) ?? false,
                 pending: !!t && !t.active,
-                ...(t?.active && { active: { mode: t.mode, operations: t.operations, expires: t.expires } }),
+                ...(t?.active && { active: { ...(shared && { project: true }), mode: t.mode, operations: t.operations, expires: t.expires } }),
               };
             }),
           };
         },
         request: async ({ input, conversation }, ctx) => {
+          await load(workspace, ctx);
           const offer = (await offers(workspace, table.value, ctx)).find((o) => o.service === input.service);
-          if (!offer) unavailable();
+          if (!offer || (offer.service === 'GitHub' && inherited(workspace))) unavailable();
           try {
             return book(workspace).request(offer, input, conversation);
           } catch {
@@ -207,25 +263,81 @@ export default defineFacet((host, facet) => {
       const table = self.registry(ServerCommands);
       const runtime = self.registry(ServerRuntime);
       const b = book(workspace);
+      let parent: WorkspaceId | undefined;
       const update = self.writable(0);
       self.open(
-        async () => watch(workspace, () => update.set(update.value + 1)),
+        async (ctx) => {
+          await runtime.value.host.root(async root => {
+            await load(workspace, root);
+            const place = await root.get(Workspace, { workspace });
+            const above = place.info.value.parent;
+            if (above && (await root.get(Workspace, { workspace: above })).info.value.kind === 'pi.coding.project') {
+              parent = above;
+              await load(parent, root);
+            }
+          }, ctx);
+          update.set(update.value + 1);
+          const refresh = () => update.set(update.value + 1);
+          const stop = watch(workspace, refresh);
+          const stopParent = parent && watch(parent, refresh);
+          return () => { stop(); stopParent?.(); };
+        },
         (stop) => stop(),
       );
       return {
         tickets: self.derive([update], () => b.tickets),
+        projectTickets: self.derive([update], () => parent ? book(parent).tickets.filter(t => t.offer.project === parent && !t.expires) : []),
         history: self.derive([update], () => b.history),
-        decide: async ({ id, action, mode, minutes }, ctx) => {
-          const t = b.tickets.find((t) => t.id === id);
-          if (!t) unavailable();
+        decide: async ({ id, action, mode, minutes, project }, ctx) => {
+          await load(workspace, ctx);
+          const target = project ?? workspace;
+          if (project && (project !== parent || action === 'deny' || (action === 'allow' && minutes !== 0))) unavailable();
+          const source = project && action === 'revoke' ? book(project) : b;
+          const t = source.tickets.find((t) => t.id === id);
+          if (!t || (project && t.offer.project !== project)) unavailable();
           const current =
             action === 'allow'
               ? (await offers(workspace, table.value, ctx)).find((o) => o.thing === t.offer.thing)
               : undefined;
+          if (deciding.has(workspace) || deciding.has(target) || !source.tickets.includes(t)) unavailable();
+          if (project && action === 'allow' && book(project).tickets.some(row =>
+            row.offer.thing === t.offer.thing && row.offer.revision === t.offer.revision)) unavailable();
+          deciding.add(target);
+          deciding.add(workspace);
           try {
-            b.decide(id, action, current, mode, minutes);
+            if ((action === 'allow' && minutes === 0) || (action === 'revoke' && !t.expires)) {
+              // Validate before writing. Publish authority only after the durable decision commits.
+              const draft = new Book(() => {});
+              draft.tickets = [t];
+              draft.decide(id, action, current, mode, minutes);
+              const next = draft.tickets[0];
+              const store = await ctx.get(Trust, {});
+              const saved = next ? {
+                id, offer: next.offer, operations: next.operations, mode: next.mode,
+                active: true, expires: 0, reason: 'Previously approved by the owner',
+              } : undefined;
+              if (saved) {
+                const { project: _scope, ...offer } = saved.offer;
+                await store.save({ workspace: target, ticket: { ...saved, offer } }, ctx);
+              } else await store.save({ workspace: target }, ctx);
+              if (project && saved) {
+                const shared = book(project);
+                shared.tickets = [saved];
+                b.tickets = b.tickets.filter(row => row !== t);
+                b.history = [...draft.history.map(line => `Project · ${line}`), ...b.history.slice(0, 49)];
+                shared.changed();
+                b.changed();
+              } else if (next) {
+                b.tickets = b.tickets.map(row => row === t ? next : row);
+                b.history = [...draft.history, ...b.history.slice(0, 49)];
+                b.changed();
+              } else source.decide(id, action);
+            } else b.decide(id, action, current, mode, minutes);
           } catch {
             unavailable();
+          } finally {
+            deciding.delete(target);
+            deciding.delete(workspace);
           }
           // A lost notification must not roll back or repeat a decision.
           const conversation = t.conversation;
@@ -241,7 +353,7 @@ export default defineFacet((host, facet) => {
                     author: { kind: 'plugin', plugin: app.name, name: 'Connector access' },
                     text:
                       action === 'allow'
-                        ? 'Owner approved session access. Check access_status and continue the original task only within the effective grant.'
+                        ? 'Owner approved connector access. Check access_status and continue the original task only within the effective grant.'
                         : 'Access denied. Do not repeat this request.',
                   },
                   root,

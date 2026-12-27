@@ -3,16 +3,20 @@ import { agentTool, defineFacet, type WorkspaceId } from '@earendil-works/pi-roa
 import { PickRow, RowList, RowNote, useAction, useHeld, useMe, type Held } from '@earendil-works/pi-roam/v1/web';
 import { toolCard, type ItemCall } from '@earendil-works/pi-roam/v1/web/transcript';
 import { useEffect, useState } from 'react';
-import { name, Owner, type Mode, type Ticket } from './plugin.ts';
+import { canTrust, name, Owner, type Mode, type Ticket } from './plugin.ts';
 import { Button } from './ui.tsx';
 import css from './ui.module.css';
 
 const labels = { read: 'Read only', ask: 'Review each write', write: 'Direct writes' };
-const fields = ['tickets', 'history'] as const;
+const fields = ['tickets', 'history', 'projectTickets'] as const;
 function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typeof fields> }) {
   const { offer, active } = ticket;
   const [mode, select] = useState(ticket.mode);
   const [duration, durationChange] = useState('15');
+  const trust = mode === 'write' && canTrust(ticket);
+  const [scope, setScope] = useState('session');
+  const chooseScope = !active && trust && duration === '0' && !!offer.project;
+  const project = active ? held.data.projectTickets.some(t => t.id === ticket.id) : chooseScope && scope === 'project';
   const [now, tick] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => tick(Date.now()), 1000);
@@ -23,12 +27,12 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
     if (!pending)
       void run((ctx) =>
         held.plain.decide(
-          { id: ticket.id, action, ...(action === 'allow' && { mode, minutes: Number(duration) }) },
+          { id: ticket.id, action, ...(project && action !== 'deny' && { project: offer.project }), ...(action === 'allow' && { mode, minutes: Number(duration) }) },
           ctx,
         ),
       );
   };
-  if (now >= ticket.expires) return <RowNote>Expired</RowNote>;
+  if (ticket.expires && now >= ticket.expires) return <RowNote>Expired</RowNote>;
   const reads = ticket.operations.filter((k) => offer.reads.includes(k));
   const options = (Object.keys(labels) as Mode[]).filter((k) =>
     k === 'read' ? reads.length : k === 'ask' ? ticket.mode !== 'read' : ticket.mode === 'write',
@@ -48,7 +52,7 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
         {active ? 'Approved' : 'Requested'}: {labels[ticket.mode]} · {ticket.operations.join(', ')}
       </span>
       <RowNote>
-        This session, including subagents and automation. Results may appear in shared transcripts.
+        {project ? 'All current and future sessions in this project' : 'This session'}, including subagents and automation. Results may appear in shared transcripts.
       </RowNote>
       {!active && (
         <>
@@ -58,17 +62,26 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
               value={mode}
               options={options.map((value) => ({ value, label: labels[value] }))}
               onPick={(value) => {
-                if (!pending) select(value as Mode);
+                if (!pending) { select(value as Mode); durationChange('15'); setScope('session'); }
               }}
             />
             <PickRow
               label="Duration"
               value={duration}
-              options={['5', '15', '60'].map((value) => ({ value, label: `${value} minutes` }))}
+              options={[
+                ...['5', '15', '60'].map((value) => ({ value, label: `${value} minutes` })),
+                ...(trust ? [{ value: '0', label: 'Trust indefinitely' }] : []),
+              ]}
               onPick={(value) => {
-                if (!pending) durationChange(value);
+                if (!pending) { durationChange(value); setScope('session'); }
               }}
             />
+            {chooseScope && <PickRow
+              label="Scope"
+              value={scope}
+              options={[{ value: 'session', label: 'This session' }, { value: 'project', label: 'This project' }]}
+              onPick={value => { if (!pending) setScope(value); }}
+            />}
           </RowList>
           <span>Allow: {(mode === 'read' ? reads : ticket.operations).join(', ')}</span>
           {!!offer.expires && <span>Connector expires {new Date(offer.expires).toLocaleString()}.</span>}
@@ -81,14 +94,16 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
         <span>From <bdi>{offer.pushFolder}</bdi> to <bdi>{offer.pushRepository}</bdi></span>
       </> : mode === 'write' && <strong>Agents can write repeatedly without further approval.</strong>}
       {mode === 'ask' && !ticket.operations.includes('push') && <RowNote>Approve each change separately in this connector.</RowNote>}
-      <span>
+      {trust && (active ? ticket.expires === 0 : duration === '0') &&
+        <RowNote>Trust survives restarts until revoked or the connection changes. GitHub credentials can still expire.</RowNote>}
+      {ticket.expires !== 0 && <span>
         {active ? 'Access' : 'Request'} expires {new Date(ticket.expires).toLocaleTimeString()}.
-      </span>
+      </span>}
       {error && <span role="alert">Could not confirm. Check current access before retrying.</span>}
       <div className={css.actions}>
         {active ? (
           <Button disabled={pending} onClick={() => decide('revoke')}>
-            Revoke session access
+            {project ? 'Revoke project access' : 'Revoke session access'}
           </Button>
         ) : (
           <>
@@ -96,7 +111,7 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
               Deny
             </Button>
             <Button disabled={pending} hierarchy="primary" onClick={() => decide('allow')}>
-              {mode === 'write' ? (ticket.operations.includes('push') ? 'Allow direct pushes' : 'Allow direct writes') : mode === 'ask' ? 'Allow with review' : 'Allow read only'}
+              {project ? 'Trust project and allow pushes' : trust && duration === '0' ? 'Trust indefinitely and allow pushes' : mode === 'write' ? (ticket.operations.includes('push') ? 'Allow direct pushes' : 'Allow direct writes') : mode === 'ask' ? 'Allow with review' : 'Allow read only'}
             </Button>
           </>
         )}
@@ -108,7 +123,7 @@ function Live({ workspace, id }: { workspace: WorkspaceId; id: string }) {
   const remote = useHeld(Owner, { workspace }, fields);
   if (remote.kind !== 'ready')
     return <RowNote>{remote.kind === 'loading' ? 'Checking request…' : 'Access review unavailable.'}</RowNote>;
-  const t = remote.held.data.tickets.find((t) => t.id === id);
+  const t = [...remote.held.data.tickets, ...remote.held.data.projectTickets].find(t => t.id === id);
   return (
     <>
       {t ? (
@@ -133,6 +148,22 @@ function Card({ call }: { call: ItemCall }) {
     return <RowNote>Connector access · {call.status}</RowNote>;
   return <Live workspace={call.session} id={id} />;
 }
-export default defineFacet((_host, self) =>
-  toolCard(self, agentTool(name, 'request-access'), { standalone: true, item: Card }),
-);
+function ProjectTrust({ workspace }: { workspace: WorkspaceId }) {
+  const remote = useHeld(Owner, { workspace }, fields);
+  if (remote.kind !== 'ready') return null;
+  const { held } = remote;
+  return <>{held.data.projectTickets.map(ticket => (
+    <details key={ticket.id}>
+      <summary>Manage project push access · <bdi>{ticket.offer.scope}</bdi></summary>
+      <Review ticket={ticket} held={held} />
+    </details>
+  ))}</>;
+}
+function StatusCard({ call }: { call: ItemCall }) {
+  const me = useMe();
+  return me?.kind === 'person' && me.owner ? <ProjectTrust workspace={call.session} /> : null;
+}
+export default defineFacet((_host, self) => {
+  toolCard(self, agentTool(name, 'request-access'), { standalone: true, item: Card });
+  toolCard(self, agentTool(name, 'access-status'), { item: StatusCard });
+});

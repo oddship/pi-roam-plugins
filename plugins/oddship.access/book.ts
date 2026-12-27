@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { randomUUID } from 'node:crypto';
-import type { Mode, Offer, Request, Ticket } from './plugin.ts';
+import { canTrust, type Mode, type Offer, type Request, type Ticket } from './plugin.ts';
 
 function reject(): never {
   throw Error('Invalid, stale or unavailable request');
@@ -21,7 +21,7 @@ export function selection(offer: Offer, requested: string[], mode: Mode) {
   return [...requested];
 }
 
-// In-memory by design. Restarting the server cannot restore an old approval.
+// Only explicitly trusted GitHub push approvals are restored by the server.
 export class Book {
   tickets: Ticket[] = [];
   history: string[] = [];
@@ -36,10 +36,17 @@ export class Book {
       ...this.history.slice(0, 49),
     ];
   }
+  restore(t: Ticket) {
+    if (!canTrust(t) || !t.active || t.expires !== 0 || this.tickets.some(x => x.offer.service === t.offer.service)) reject();
+    selection(t.offer, t.operations, t.mode);
+    this.tickets = [...this.tickets, t];
+    this.record('Restored trust', t);
+    this.changed();
+  }
   expire(now = Date.now()) {
-    const old = this.tickets.filter((t) => t.expires <= now);
+    const old = this.tickets.filter((t) => t.expires !== 0 && t.expires <= now);
     if (!old.length) return;
-    this.tickets = this.tickets.filter((t) => t.expires > now);
+    this.tickets = this.tickets.filter((t) => !t.expires || t.expires > now);
     for (const t of old) this.record('Expired', t);
     this.changed();
   }
@@ -95,8 +102,8 @@ export class Book {
         !offer ||
         JSON.stringify(offer) !== JSON.stringify(t.offer) ||
         !mode ||
-        !minutes ||
-        ![5, 15, 60].includes(minutes) ||
+        minutes === undefined ||
+        (minutes === 0 ? mode !== 'write' || !canTrust(t) : ![5, 15, 60].includes(minutes)) ||
         (mode === 'write' && t.mode !== 'write') ||
         (mode === 'ask' && t.mode === 'read')
       )
@@ -111,10 +118,10 @@ export class Book {
         active: true,
         mode,
         operations,
-        expires: Math.min(offer.expires || Infinity, Date.now() + minutes * 60000),
+        expires: minutes === 0 ? 0 : Math.min(offer.expires || Infinity, Date.now() + minutes * 60000),
       };
       this.tickets = this.tickets.map((row) => (row === t ? next : row));
-      this.record('Allowed', next);
+      this.record(minutes === 0 ? 'Trusted indefinitely' : 'Allowed', next);
     } else {
       this.tickets = this.tickets.filter((row) => row !== t);
       this.cooldown.set(t.offer.service, Date.now() + 300000);

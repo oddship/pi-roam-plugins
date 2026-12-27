@@ -310,7 +310,7 @@ export default defineFacet((host, facet) => {
       type Bridge = {
         protocol: number;
         watch(session: WorkspaceId, update: () => void): () => void;
-        lease(session: WorkspaceId, thing: ThingId, revision: string):
+        lease(session: WorkspaceId, thing: ThingId, revision: string, project?: WorkspaceId):
           { id: string; operations: string[]; expires: number; mode: string; pushFolder?: string } | undefined;
       };
       const bridge = () => {
@@ -318,7 +318,8 @@ export default defineFacet((host, facet) => {
         return entry?.protocol === 1 ? entry : undefined;
       };
       const lease = (row: State) => row.grant.requests && row.grant.shared && !row.grant.agents &&
-        !row.secret.startsWith(linked) ? bridge()?.lease(workspace, thing, row.grant.revision) : undefined;
+        !row.secret.startsWith(linked) ? bridge()?.lease(workspace, thing, row.grant.revision,
+          grants.value[thing]?.depth === 1 ? row.home : undefined) : undefined;
       const refreshed = self.writable(0);
       if (caller.kind === 'agent' || caller.kind === 'person') {
         self.open(async () => bridge()?.watch(workspace, () => refreshed.set(refreshed.value + 1)), stop => stop?.());

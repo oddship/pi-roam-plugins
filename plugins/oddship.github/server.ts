@@ -1,3 +1,6 @@
+// GitHub only
+import { WorkspaceKindOf } from '@earendil-works/pi-roam/v1/server';
+// End GitHub only
 // SPDX-License-Identifier: MIT
 import { randomUUID } from 'node:crypto';
 import {
@@ -151,6 +154,10 @@ export default defineFacet((host, facet) => {
       if (home.answers.value[thing]?.depth !== 0 || saved.current.value.grant.revision !== g.revision) return;
       const { scope, origin, identity, revision, expires } = g;
       return { service: source.name, thing, scope, origin, identity, revision, expires,
+// GitHub only
+        ...(depth === 1 && g.pushBranch && (await ctx.get(WorkspaceKindOf, { workspace: row.home })).kind.value === 'pi.coding.project' &&
+          { project: row.home }),
+// End GitHub only
         direct: !!g.direct && !policy.managed,
         ...(!policy.managed && g.pushBranch && g.pushId && g.pushRepository && pushBridge(commands)?.gitVersion === 2 &&
           { pushBranch: g.pushBranch, pushRepository: g.pushRepository }),
@@ -310,7 +317,7 @@ export default defineFacet((host, facet) => {
       type Bridge = {
         protocol: number;
         watch(session: WorkspaceId, update: () => void): () => void;
-        lease(session: WorkspaceId, thing: ThingId, revision: string):
+        lease(session: WorkspaceId, thing: ThingId, revision: string, project?: WorkspaceId):
           { id: string; operations: string[]; expires: number; mode: string; pushFolder?: string } | undefined;
       };
       const bridge = () => {
@@ -318,7 +325,8 @@ export default defineFacet((host, facet) => {
         return entry?.protocol === 1 ? entry : undefined;
       };
       const lease = (row: State) => row.grant.requests && row.grant.shared && !row.grant.agents &&
-        !row.secret.startsWith(linked) ? bridge()?.lease(workspace, thing, row.grant.revision) : undefined;
+        !row.secret.startsWith(linked) ? bridge()?.lease(workspace, thing, row.grant.revision,
+          grants.value[thing]?.depth === 1 ? row.home : undefined) : undefined;
       const refreshed = self.writable(0);
       if (caller.kind === 'agent' || caller.kind === 'person') {
         self.open(async () => bridge()?.watch(workspace, () => refreshed.set(refreshed.value + 1)), stop => stop?.());

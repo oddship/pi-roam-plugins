@@ -19,7 +19,9 @@ import {
 import { Kind, Manage } from '../oddship.github/kit/contract.ts';
 import { Owner } from './plugin.ts';
 
-const immediate = process.argv.includes('--direct');
+const project = process.argv.includes('--project');
+const forever = project || process.argv.includes('--forever');
+const immediate = forever || process.argv.includes('--direct');
 const push = immediate || process.argv.includes('--push');
 const page = await openPage(
   { plugins: ['.', '../oddship.github', TEST_MODEL_PROVIDER], viewport: DESKTOP, as: owner },
@@ -69,17 +71,20 @@ try {
     },
     ctx,
   );
+  const parent = project ? await db.makeWorkspace({ workspace: db.pi, kind: 'pi.coding.project',
+    name: 'Test project', by, input: { folder: process.cwd() } }, ctx) : db.pi;
   const workspace = await db.makeWorkspace(
     {
-      workspace: db.pi,
+      workspace: parent,
       kind: SessionWorkspace.name,
       by,
       name: 'Access test',
-      input: { model: { provider, model: 'faux-1', thinking: 'off' }, location: null },
+      input: { model: { provider, model: 'faux-1', thinking: 'off' }, ...(project ? {} : { location: null }) },
     },
     ctx,
   );
-  const thing = await db.make({ kind: Kind.name, workspace, name: 'GitHub', input: {}, by }, ctx);
+  const home = project ? parent : workspace;
+  const thing = await db.make({ kind: Kind.name, workspace: home, name: 'GitHub', input: {}, by }, ctx);
   let calls = 0;
   globalThis.fetch = async (url, ...args) => {
     if (!String(url).startsWith('https://api.github.com/')) return original(url, ...args);
@@ -92,7 +97,7 @@ try {
     const manager = await root.get(Manage, {});
     await manager.configure(
       {
-        workspace,
+        workspace: home,
         thing,
         token: randomUUID(),
         grant: {
@@ -113,17 +118,20 @@ try {
     );
   }, ctx);
   await page.open(
-    targetPath([db.pi, workspace], { kind: 'workspace', workspace }, { kind: 'app', app: 'pi.coding.app' }),
+    targetPath(project ? [db.pi, parent, workspace] : [db.pi, workspace], { kind: 'workspace', workspace }, { kind: 'app', app: 'pi.coding.app' }),
   );
   await wait(`document.querySelector('[contenteditable=true]')`);
   await b.click('[contenteditable=true]');
   await b.call('Input.insertText', { text: immediate ? 'Request direct pushes to main' : push ? 'Request reviewed push access' : 'Request direct comment access' });
   await click('Send');
-  const action = immediate ? 'Allow direct pushes' : push ? 'Allow with review' : 'Allow direct writes';
+  let action = immediate ? 'Allow direct pushes' : push ? 'Allow with review' : 'Allow direct writes';
   await wait(`document.body.innerText.includes('${action}')`);
   if (immediate) await wait(`document.body.innerText.includes('Allow repeated pushes to main')`);
   else if (push) await wait(`document.body.innerText.includes('Each push needs separate review')`);
-  const ticket = () => client.root(async (root) => (await root.get(Owner, { workspace })).tickets.value[0], ctx);
+  const ticket = () => client.root(async root => {
+    const review = await root.get(Owner, { workspace });
+    return review.tickets.value[0] ?? review.projectTickets.value[0];
+  }, ctx);
   assert.equal((await ticket()).active, false);
   for (const [size, theme] of [
     [DESKTOP, 'light'],
@@ -132,6 +140,28 @@ try {
     await b.size(size);
     await b.colorScheme(theme);
     await sleep(300);
+    if (forever && size === PHONE) {
+      const duration = `[...document.querySelectorAll('[data-access-review] button')].find(el=>el.innerText.includes('15 minutes'))`;
+      await wait(duration);
+      await b.evaluate(`(${duration}).click()`);
+      await click('Trust indefinitely');
+      action = 'Trust indefinitely and allow pushes';
+      if (project) {
+        const scopeRow = duration.replace('15 minutes', 'This session');
+        await wait(scopeRow);
+        await b.evaluate(`(${scopeRow}).focus()`);
+        await b.enter();
+        await wait(`document.body.innerText.includes("This project")`);
+        await b.escape();
+        await wait(`!document.body.innerText.includes("This project")`);
+        await b.evaluate(`(${scopeRow}).click()`);
+        await click('This project');
+        assert.equal((await ticket()).active, false);
+        action = 'Trust project and allow pushes';
+      }
+      await wait(`document.body.innerText.includes('${action}')`);
+    }
+
     await b.evaluate(`document.querySelector('[data-access-review]').scrollIntoView({block:'center'})`);
     assert.ok(
       await b.evaluate(
@@ -141,11 +171,13 @@ try {
     if (process.env.PI_ROAM_SHOTS) await b.screenshot(`${process.env.PI_ROAM_SHOTS}/broker-${immediate ? 'direct-' : push ? 'push-' : ''}${theme}.png`);
   }
   await click(action);
-  await wait(`document.body.innerText.includes('Revoke session access')`);
+  const revoke = project ? 'Revoke project access' : 'Revoke session access';
+  await wait(`document.body.innerText.includes('${revoke}')`);
   assert.equal((await ticket()).mode, input.mode);
   assert.equal((await ticket()).active, true);
+  if (forever) assert.equal((await ticket()).expires, 0);
   await wait(`document.body.innerText.includes('Approval received.')`);
-  await click('Revoke session access');
+  await click(revoke);
   await wait(`document.body.innerText.includes('Request closed')`);
   assert.equal(await ticket(), undefined);
   // The live worker tool reached the mock metadata check and stopped on an archived repository.

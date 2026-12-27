@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Let the owner share indefinite GitHub push trust across matching sessions in one coding project. Session scope remains the default.
+
+- Add optional, revocable trust across restarts for direct GitHub pushes in a single session. Timed grants remain the default.
+- Guide agents to reuse scoped access and distinguish a proposal from a verified push.
+
 ## [0.3.1]
 
 - Honor exact, single-update release gates with connector credentials. Unknown pre-push hooks still block publication.

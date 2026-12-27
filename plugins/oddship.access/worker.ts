@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { agentKind, agentTool, contribute, defineFacet, forbidden, obj } from '@earendil-works/pi-roam/v1';
-import { chord, defineExtension, LiveDoc, WorkerRuntime } from '@earendil-works/pi-roam/v1/worker';
+import { chord, defineExtension, section, LiveDoc, WorkerRuntime } from '@earendil-works/pi-roam/v1/worker';
 import { answered, defineTool, HarnessPlugins } from '@earendil-works/pi-roam/v1/worker/harness';
 import { conversationKey, inputAuthor } from '@earendil-works/pi-roam/v1/harness';
 import { Agent, name, Reply, Request, Status } from './plugin.ts';
@@ -11,6 +11,12 @@ export default defineFacet((host) => {
     self.contribute(HarnessPlugins, [
       defineExtension({
         name,
+        sections: [section('connector_access', () => [
+          'For connector tasks, check oddship__access__connectors__access_status first. Reuse matching active access; active.expires = 0 means no time limit, not broader permission.',
+          'Request only the operations the person needs. Never ask for credentials, poll, repeat a denial or bypass review. Wait for the owner and recheck status after approval.',
+          'For Git pushes use the connector, not CLI push. Request summary + push in ask mode unless the person explicitly wants direct pushes to the advertised pushBranch. Never substitute a different branch.',
+          'For an explicit direct GitHub request use write mode. Only the owner can select Trust indefinitely and its session or project scope in the access card when available. Trust is not a request to publish.',
+        ].join(' '))],
         namespace: {
           name: agentKind(name),
           description: 'Request scoped session access to configured connectors.',
@@ -24,7 +30,7 @@ export default defineFacet((host) => {
             structuredOutputSchema: Status,
             replay: 'safe',
             description:
-              'List requestable connectors, exact scope, permitted operations and active or pending session access.',
+              'List exact connector scopes and active or pending access. active.expires=0 means until revoked. active.project=true means shared project trust. pushBranch is eligible, not proof of write access.',
             execute: async (_, _api, context) =>
               answered(await chord(async (ctx) => (await ctx.get(Agent, { workspace })).list({}, ctx), context)),
           }),

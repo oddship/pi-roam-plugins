@@ -24,7 +24,7 @@ const Mode = union([lit('read'), lit('ask'), lit('write')]);
 export type Mode = Static<typeof Mode>;
 const id = str({ min: 1, max: 64 });
 const operations = arr(id, { min: 1, max: 64 });
-export const Offer = obj({
+const offerFields = {
   service: id,
   thing: ThingId,
   revision: str(),
@@ -38,7 +38,8 @@ export const Offer = obj({
   pushRepository: opt(str()),
   pushFolder: opt(str()),
   expires: int(),
-});
+};
+export const Offer = obj({ ...offerFields, project: opt(WorkspaceId) });
 export type Offer = Static<typeof Offer>;
 export const Request = obj({
   service: id,
@@ -48,7 +49,7 @@ export const Request = obj({
   reason: str({ min: 1, max: 500 }),
 });
 export type Request = Static<typeof Request>;
-const Ticket = obj({
+const ticketFields = {
   id,
   conversation: opt(ConversationKey),
   offer: Offer,
@@ -57,7 +58,10 @@ const Ticket = obj({
   operations,
   expires: int(),
   active: bool(),
-});
+};
+export const Ticket = obj(ticketFields);
+// The v1 table stores the scope in its workspace key, never in the offer.
+export const StoredTicket = obj({ ...ticketFields, offer: obj(offerFields) });
 export type Ticket = Static<typeof Ticket>;
 const base = { version: 2, params: { workspace: WorkspaceId }, admission: obj({}), hostAddress: () => Server() };
 export const Status = obj({
@@ -72,7 +76,7 @@ export const Status = obj({
       expires: int(),
       blocked: bool(),
       pending: bool(),
-      active: opt(obj({ mode: Mode, operations, expires: int() })),
+      active: opt(obj({ mode: Mode, operations, expires: int(), project: opt(bool()) })),
     }),
   ),
 });
@@ -85,16 +89,24 @@ export const Agent = app.remote('agent', {
   },
 });
 export const Owner = app.remote('owner', {
-  ...base,
-  state: { tickets: arr(Ticket), history: arr(str()) },
+  ...base, version: 4,
+  state: { tickets: arr(Ticket), projectTickets: arr(Ticket), history: arr(str()) },
   methods: {
     decide: method(
       obj({
         id,
         action: union([lit('deny'), lit('allow'), lit('revoke')]),
         mode: opt(Mode),
-        minutes: opt(int({ min: 1, max: 60 })),
+        project: opt(WorkspaceId),
+        minutes: opt(int({ min: 0, max: 60 })),
       }),
     ),
   },
 });
+
+// Only the owner decision can opt in. Never persist mixed or general write grants.
+export function canTrust({ offer, operations, mode }: Ticket) {
+  return mode === 'write' && offer.service === 'GitHub' && offer.expires === 0 &&
+    !!offer.pushBranch && !!offer.pushRepository && !!offer.pushFolder &&
+    operations.length === 2 && operations.includes('summary') && operations.includes('push');
+}

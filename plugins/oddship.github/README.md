@@ -39,7 +39,7 @@ Review and apply the plugin in Pi Roam. No other connector is required. The test
 
 ## Optional session requests
 
-With **Connector access** (`oddship.access`), a shared service account can enable **Let agents request session access** instead of standing agent access. This reveals scope and operation names to eligible session agents. The owner must approve each session. Approvals include automation and subagents, expire within an hour and can be revoked in chat. Existing grants do not opt in automatically.
+With **Connector access** (`oddship.access`), a shared service account can enable **Let agents request session access** instead of standing agent access. This reveals scope and operation names to eligible session agents. By default the owner must approve each session. Approvals include automation and subagents, can be revoked in chat and normally expire within an hour. For an unexpired, non-expiring connection with a pinned branch, the owner can select **Trust indefinitely** for a direct `summary` + `push` request. This survives restarts, not credential expiry or revocation. For a project connection, **Scope → This project** extends that approval to matching checkouts in current and future sessions directly in that project. Existing grants do not opt in automatically.
 
 ## Who can use it?
 

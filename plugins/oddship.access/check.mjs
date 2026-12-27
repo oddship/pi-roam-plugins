@@ -63,6 +63,28 @@ assert.equal(readBook.tickets[0].mode, 'read');
 assert.throws(() => readBook.decide(read.id, 'allow', offer, 'write', 5));
 readBook.decide(read.id, 'deny');
 assert.throws(() => readBook.request(offer, draft));
+const github = { ...offer, service: 'GitHub', reads: ['summary'], writes: ['push', 'comment'],
+  pushBranch: 'main', pushRepository: 'https://github.com/team/demo.git', pushFolder: '/fixture' };
+for (const [source, operations, mode] of [
+  [github, ['summary', 'push'], 'ask'],
+  [github, ['summary', 'push', 'comment'], 'write'],
+  [{ ...github, expires: Date.now() + 300000 }, ['summary', 'push'], 'write'],
+  [{ ...github, service: 'GitLab' }, ['summary', 'push'], 'write'],
+]) {
+  const b = new Book(() => {});
+  const { id } = b.request(source, { ...draft, service: source.service, operations, mode });
+  assert.throws(() => b.decide(id, 'allow', source, mode, 0));
+  assert.throws(() => b.decide(id, 'allow', source, 'write', 0));
+  assert.equal(b.tickets[0].active, false);
+}
+const trusted = new Book(() => {});
+const proposal = trusted.request(github, { ...draft, service: 'GitHub', operations: ['summary', 'push'] });
+assert.throws(() => trusted.decide(proposal.id, 'allow', github, 'read', 0));
+trusted.decide(proposal.id, 'allow', github, 'write', 0);
+trusted.expire(Number.MAX_SAFE_INTEGER);
+assert.equal(trusted.tickets[0].expires, 0);
+trusted.reconcile([{ ...github, revision: 'replacement' }]);
+assert.equal(trusted.tickets.length, 0);
 console.log('Broker state passed');
 if (process.argv.includes('--integration')) {
   const { Kind, Manage } = await import('../oddship.github/kit/contract.ts');
