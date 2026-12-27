@@ -27,7 +27,7 @@ const origin = provider.fixedOrigin ?? 'https://api.example.org';
 const token = (provider.name === 'Dummie' ? 'dpat_' : '') + randomUUID();
 if (provider.name === 'Nomad') identity.SecretID = token;
 const summary = provider.operations.summary.request(scope, { operation: 'summary' });
-const writes = Object.keys(provider.operations).filter((key) => provider.operations[key].write);
+const writes = Object.keys(provider.operations).filter((key) => key !== 'push' && provider.operations[key].write);
 const reviewInput = (operation) => ({ operation, item: '3', text: 'Reviewed message' });
 
 // Policies cross a plugin boundary: type annotations cannot validate their runtime shape.
@@ -126,6 +126,7 @@ try {
     for (const invalid of [
       { scope: '../invalid' },
       { operations: ['constructor'] },
+      { shared: true, requests: true, operations: ['summary', 'push'] }, // no transport installed
       { agents: true },
       { origin: 'http://api.example.org' },
       { expires: Date.now() - 1 },

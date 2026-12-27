@@ -16,6 +16,7 @@ type ViewProps = ThingViewProps<typeof Kind, typeof read>;
 const approval = 'The Pi owner must approve each write in this workspace within five minutes.';
 const pendingStorage = 'Pi stores pending inputs locally in this connector, outside the secrets vault. Do not include secrets.';
 const verifyWrite = `The write may already have succeeded. Check ${provider.name} directly before trying again. The local audit records attempts, not delivery.`;
+const allowsDirect = (operations: readonly string[]) => operations.some(id => provider.operations[id]?.write && !provider.operations[id]?.sensitive);
 const allowsWrites = (operations: readonly string[]) => operations.some(id => provider.operations[id]?.write);
 
 function Make({ onState }: MakeProps<{}>) {
@@ -47,7 +48,7 @@ function Summary({ grant }: { grant: Grant }) {
     <div>{grant.requests ? 'Shared · Agents need session approval.' : audience(grant.shared, grant.agents)}</div>
     {!grant.operations.length && <RowNote>Policy or placement changed. Access suspended. Ask the owner to reconfigure or revoke it.</RowNote>}
     <div>{grant.operations.join(', ')} · {grant.expires ? `Expires ${new Date(grant.expires).toLocaleString()}` : 'Until revoked'}</div>
-    {allowsWrites(grant.operations) && <div>{grant.direct ? 'Approved direct sessions can write without further review.' : approval}</div>}
+    {allowsWrites(grant.operations) && <div>{grant.direct ? 'Approved direct sessions can post comments without further review. Push always requires review.' : approval}</div>}
   </div>;
 }
 
@@ -120,11 +121,12 @@ function Editor({ workspace, thing, held, remote }: SettingsProps & { remote: He
     if (!provider.valid(scope.trim())) return report(`Check ${provider.resource}.`);
     if (!origin.trim()) return report('Enter an HTTPS origin.');
     if (!saved && !token) return report('Enter a token.');
+    if (operations.includes('push') && (!shared || !requests || !operations.includes('summary'))) return report('Push needs session requests and summary.');
     if (!operations.length) return report('Select at least one operation.');
     if (expires && expires <= Date.now()) return report('Choose a new duration.');
     if (password.current) password.current.value = '';
     const grant = { revision, identity: '', origin: origin.trim(), scope: scope.trim(), operations, shared, agents: shared && agents, expires,
-      requests: shared && requests, direct: shared && requests && immediate && !limits.managed && allowsWrites(operations) };
+      requests: shared && requests, direct: shared && requests && immediate && !limits.managed && allowsDirect(operations) };
     const result = await action.run(ctx => saved ? remote.plain.link({ workspace, thing, grant, generation: saved.generation },ctx) : remote.plain.configure({ workspace, thing, grant, token: token! }, ctx));
     report(result.kind === 'done' ? 'Access saved.' : 'Could not save. Verify the origin, token and permissions.');
   }
@@ -155,7 +157,7 @@ function Editor({ workspace, thing, held, remote }: SettingsProps & { remote: He
         onChange={next => { share(next); allow(false); request(false); direct(false); if (password.current) password.current.value = ''; }} />}
       {shared && <CheckRow label="Allow session agents" description="Includes automation. Results can appear in shared transcripts." checked={agents} disabled={busy} onChange={next => {allow(next); request(false); direct(false);}} />}
       {shared && !agents && <CheckRow label="Let agents request session access" description="Requires Connector access. Agents can see scope and operations. The Pi owner must approve each session." checked={requests} disabled={busy} onChange={next => {request(next); direct(false);}} />}
-      {shared && requests && !limits.managed && allowsWrites(operations) && <CheckRow label="Allow requests for direct writes" description="If separately approved, session agents can write without review of each change." checked={immediate} disabled={busy} onChange={direct} />}
+      {shared && requests && !limits.managed && allowsDirect(operations) && <CheckRow label="Allow requests for direct writes" description="If separately approved, agents can post comments without individual review. Pushes always need review." checked={immediate} disabled={busy} onChange={direct} />}
       <PickRow label="Duration" value={duration} onPick={value => { if (!busy) select(value); }} options={[
         ...(current.identity ? [{ value: 'keep', label: 'Keep current expiry' }] : []),
         { value: '60', label: '1 hour' }, { value: '480', label: '8 hours' }, { value: '0', label: 'Until revoked' },
@@ -163,11 +165,12 @@ function Editor({ workspace, thing, held, remote }: SettingsProps & { remote: He
     </RowList>
     <RowNote>{requests ? 'Shared · Approval includes automation and subagents. Results can appear in shared transcripts.' : audience(shared, agents)}</RowNote>
     <RowHeading>Allowed operations</RowHeading>
+    {limits.operations.includes('push') && <RowNote>Push needs a shared account, session requests and summary. Each push requires separate owner approval, even when comments can be direct.</RowNote>}
     <RowList>{Object.entries(provider.operations).filter(([id,op]) => limits.operations.includes(id) && !(saved && op.write)).map(([id, op]) =>
       <CheckRow key={id} label={id} description={`${op.write ? 'Write · ' : ''}${op.sensitive ? 'Sensitive · ' : ''}${op.description}`}
         disabled={busy} checked={operations.includes(id)} onChange={on => choose(on ? [...operations, id] : operations.filter(x => x !== id))} />
     )}</RowList>
-    {allowsWrites(operations) && <RowNote>{requests && immediate ? 'Direct session approval permits repeated writes.' : approval} {pendingStorage}</RowNote>}
+    {allowsWrites(operations) && <RowNote>{requests && immediate ? 'Direct session approval permits repeated comments only.' : approval} {pendingStorage}</RowNote>}
     {!saved && <Field label="Token"><Input key={origin} type="password" ref={password} autoComplete="off" disabled={busy} maxLength={4096} /></Field>}
     <Actions><Button hierarchy="primary" disabled={busy} onClick={() => save(false)}>Save access</Button></Actions>
   </>;
@@ -188,7 +191,7 @@ function View(props: ViewProps) {
     <Summary grant={grant} />
     {owner && props.held.can.manage && <Review {...props} key={`review:${key}`} now={now} />}
     {grant.identity && (expired ? <RowNote>Access expired.</RowNote> :
-      me?.kind === 'person' && (grant.shared || owner) && props.held.can.use && grant.operations.length ?
+      me?.kind === 'person' && (grant.shared || owner) && props.held.can.use && grant.operations.some(k => k !== 'push') ?
         <Runner key={key} held={props.held} /> : <RowNote>View only.</RowNote>)}
   </Pane>;
 }
@@ -200,7 +203,8 @@ function formatResult(value: string) {
 
 function Runner({ held }: Pick<ViewProps, 'held'>) {
   const { grant } = held.data;
-  const [operation, pick] = useState(grant.operations[0]!);
+  const runnable = grant.operations.filter(k => k !== 'push');
+  const [operation, pick] = useState(runnable[0]!);
   const [item, setItem] = useState('');
   const [text, setText] = useState('');
   const [page, setPage] = useState('');
@@ -223,7 +227,7 @@ function Runner({ held }: Pick<ViewProps, 'held'>) {
       : 'Could not complete the operation. Check access and inputs.');
   }
   return <>
-    <RowList><PickRow label="Operation" value={operation} options={grant.operations.map(value => ({ value, label: value }))}
+    <RowList><PickRow label="Operation" value={operation} options={runnable.map(value => ({ value, label: value }))}
       onPick={next => {
         if (busy || next === operation) return;
         pick(next); setItem(''); setPage(''); setText(''); show('');
@@ -273,10 +277,13 @@ function Review({ workspace, thing, held, now }: ViewProps & { now: number }) {
       return <div key={ticket.id}>
         <strong>{ticket.requester} · {expired ? 'Expired' : `Expires ${new Date(ticket.expires).toLocaleTimeString()}`}</strong>
         <div>{provider.operations[ticket.input.operation]?.description} as {accountLabel(grant)} on {grant.origin} · {grant.scope}</div>
-        <Output>{preview(ticket.input)}</Output>
+        {ticket.preview ? <>
+          <RowNote>Check the entire outgoing history, including author details and secrets. Publishing may trigger CI or deployment.</RowNote>
+          <Output>{preview(JSON.parse(ticket.preview))}</Output>
+        </> : <Output>{preview(ticket.input)}</Output>}
         {!expired && <Actions>
           <Button disabled={action.pending} onClick={() => decide(ticket.id, false)}>Deny</Button>
-          <Button disabled={action.pending} hierarchy="primary" onClick={() => decide(ticket.id, true)}>Approve and run</Button>
+          <Button disabled={action.pending} hierarchy="primary" onClick={() => decide(ticket.id, true)}>{ticket.preview ? 'Approve and push' : 'Approve and run'}</Button>
         </Actions>}
       </div>;
     })}

@@ -3,4 +3,14 @@ import type { Provider } from './kit/types.ts';
 import source from './providers/gitlab.ts';
 
 export const app = plugin("oddship.gitlab");
-export const provider: Provider = source;
+export const provider: Provider = {
+  ...source,
+  operations: {
+    ...source.operations,
+    push: {
+      write: true, sensitive: true,
+      description: 'Request a Git push from the session checkout. Always requires owner review; may trigger CI.',
+      request() { throw Error('Use the session push tool'); },
+    },
+  },
+};

@@ -12,7 +12,11 @@ Scope: Project (group/path or numeric ID). Supply your trusted HTTPS origin.
 - **merge-comments** · Read — List notes by merge request IID
 - **merge-comment** · Owner approval — Post a note by merge request IID (no quick actions)
 
-Use a numeric project ID or a group/project path. Use the pipeline ID for jobs, but the project-local IID for an issue or merge request. Job traces and artifacts are not returned. This connector cannot push commits.
+Use a numeric project ID or a group/project path. Use the pipeline ID for jobs, but the project-local IID for an issue or merge request. Job traces and artifacts are not returned.
+
+## Reviewed Git push
+
+With [Connector access 0.2.0](../oddship.access/#reviewed-git-pushes), enable **Let agents request session access** on a shared service account and select **summary** and **push**. The token needs repository write permission. Use a trusted local checkout and request both operations in `ask` mode. Each proposal needs separate owner approval in the session connector. Direct comment permissions never authorize a push. Review the full outgoing history before publishing. No force, tags or deletes.
 
 ## Install
 

@@ -10,17 +10,17 @@ Independent plugins for Pi Roam. Install just the ones you want.
 
 ## Connectors
 
-[Connector access](plugins/oddship.access/) (v0.1.0) adds optional, time-limited session requests and owner review in chat.
+[Connector access](plugins/oddship.access/) (v0.2.0) adds optional, time-limited session requests and owner review in chat.
 
-Each connector (v0.2.0) gives access to one resource. Start with a personal grant and **summary** only. Sharing and session-agent access are separate choices. When enabled for agents, the connector adds instructions for the allowed operations to the session prompt. Comments need approval each time unless the owner explicitly enables and approves a direct-write session on an unmanaged connector. None of these plugins can push code.
+Each connector gives access to one resource. Start with a personal grant and **summary** only. Sharing and session-agent access are separate choices. When enabled for agents, the connector adds instructions for the allowed operations to the session prompt. Comments need approval each time unless the owner explicitly enables and approves a direct-write session on an unmanaged connector. GitHub, GitLab and Gitea v0.3.0 support [reviewed pushes](plugins/oddship.access/#reviewed-git-pushes) with Connector access v0.2.0. Every push needs separate owner approval. Other connectors remain at v0.2.0.
 
 | Connector | Scope | Operations |
 | --- | --- | --- |
 | [BureauCat](plugins/oddship.bureaucat/) | Project | Read tasks, subtasks and comments; request a comment |
 | [Dummie](plugins/oddship.dummie/) | VM | Read status, integrations and network activity |
-| [Gitea](plugins/oddship.gitea/) | Repository | Read issues, pull requests and reviews; request a comment |
-| [GitHub](plugins/oddship.github/) | Repository | Read issues, pull requests, reviews and workflow status; request a comment |
-| [GitLab](plugins/oddship.gitlab/) | Project | Read pipelines, issues and merge requests; request a comment |
+| [Gitea](plugins/oddship.gitea/) | Repository | Read issues, pull requests and reviews; request a comment or push |
+| [GitHub](plugins/oddship.github/) | Repository | Read issues, pull requests, reviews and workflow status; request a comment or push |
+| [GitLab](plugins/oddship.gitlab/) | Project | Read pipelines, issues and merge requests; request a comment or push |
 | [LogChef](plugins/oddship.logchef/) | Team and source | Inspect schema and count recent events |
 | [Mattermost](plugins/oddship.mattermost/) | Channel | Read messages and pins |
 | [Nomad](plugins/oddship.nomad/) | Namespace and job | Inspect task groups, deployments and allocations |

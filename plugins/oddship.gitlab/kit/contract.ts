@@ -21,6 +21,8 @@ import { app, provider } from '../plugin.ts';
 
 export const Input = obj({
   operation: str({ max: 60 }),
+  branch: opt(str({ min: 1, max: 200 })),
+  commit: opt(str({ min: 40, max: 40 })),
   item: opt(str({ max: 200 })),
   page: opt(int({ min: 1, max: 1000 })),
   text: opt(str({ max: 8000 })),
@@ -39,7 +41,7 @@ export const Grant = obj({
   expires: int(),
 });
 export type Grant = Static<typeof Grant>;
-export const Ticket = obj({ id: str(), requester: str(), expires: int(), input: Input });
+export const Ticket = obj({ id: str(), requester: str(), expires: int(), input: Input, preview: opt(str()) });
 export const labels = app.messages({
   en: {
     title: provider.name,
@@ -51,7 +53,7 @@ export const labels = app.messages({
 });
 export const Kind = app.thing('access', {
   implements: AgentTools,
-  version: 2,
+  version: 3,
   override: true,
   placeAtLeast: admin,
   make: { atLeast: admin },

@@ -74,8 +74,9 @@ function Review({ ticket, held }: { ticket: Ticket; held: Held<typeof Owner, typ
           {!!offer.expires && <span>Connector expires {new Date(offer.expires).toLocaleString()}.</span>}
         </>
       )}
+      {ticket.operations.includes('push') && mode === 'ask' && <RowNote>Each push needs separate review in the session connector. It can publish history and trigger CI.</RowNote>}
       {mode === 'write' && <strong>Agents can write repeatedly without further approval.</strong>}
-      {mode === 'ask' && <RowNote>Approve each change separately in this connector.</RowNote>}
+      {mode === 'ask' && !ticket.operations.includes('push') && <RowNote>Approve each change separately in this connector.</RowNote>}
       <span>
         {active ? 'Access' : 'Request'} expires {new Date(ticket.expires).toLocaleTimeString()}.
       </span>

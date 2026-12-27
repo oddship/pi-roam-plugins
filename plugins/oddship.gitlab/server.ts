@@ -39,6 +39,16 @@ import { savedAccounts } from './kit/saved.ts';
 import { checkOrigin, send } from './kit/network.ts';
 
 type Context = Ctx<PiRoamPrincipal>;
+type PushBridge = {
+  protocol: number;
+  reviewedPush(ctx: Context, workspace: WorkspaceId, service: string, origin: string, scope: string,
+    identity: string, metadata: unknown, change: { branch: string; commit: string }, credential: string,
+    check: () => void, approved?: string): Promise<string>;
+};
+function pushBridge(commands: ReadonlyMap<string, ServerCommand>) {
+  const entry = commands.get('oddship-session-access') as unknown as PushBridge | undefined;
+  return entry?.protocol === 1 && typeof entry.reviewedPush === 'function' ? entry : undefined;
+}
 const blank: Grant = {
   revision: '',
   origin: '',
@@ -59,18 +69,18 @@ const State = obj({
 });
 type State = Static<typeof State>;
 const binding = app.thingValue(Kind, 'binding-state', {
-  version: 2,
+  version: 3,
   schema: State,
   migrate(old, from) {
-    if (from !== 1) throw Error('Unsupported connector binding version');
-    // All v2 additions are optional. Preserve account, grant, review queue and audit;
+    if (from !== 1 && from !== 2) throw Error('Unsupported connector binding version');
+    // All v2 and v3 additions are optional. Preserve account, grant, review queue and audit;
     // missing request and direct-write flags remain off. Chord validates the result.
     return old as State;
   },
   empty: { owner: '', home: PI_WORKSPACE, grant: blank, secret: '', audit: [], queue: [] },
 });
 const access = app.local('binding', {
-  version: 2,
+  version: 3,
   params: { thing: ThingId },
   members: {
     current: State,
@@ -108,7 +118,13 @@ function displayGrant(grant: Grant): Grant {
 const linked = 'saved:';
 function current(commands: ReadonlyMap<string, import('@earendil-works/pi-roam/v1/server').ServerCommand>) {
   try {
-    return limits(source, contributions(commands, source.name));
+    const policy = limits(source, contributions(commands, source.name));
+    if (policy.provider && !pushBridge(commands)) {
+      const operations = { ...policy.provider.operations };
+      delete operations.push;
+      return { ...policy, provider: { ...policy.provider, operations } };
+    }
+    return policy;
   } catch {
     // An incompatible publisher must not unlock independent mode or block revocation.
     return { provider: null, managed: true, key: '', plugin: undefined };
@@ -135,7 +151,7 @@ export default defineFacet((host, facet) => {
       return { service: source.name, thing, scope, origin, identity, revision, expires,
         direct: !!g.direct && !policy.managed,
         reads: g.operations.filter(k => Object.hasOwn(source.operations,k) && !source.operations[k].write),
-        writes: g.operations.filter(k => Object.hasOwn(source.operations,k) && source.operations[k].write),
+        writes: g.operations.filter(k => Object.hasOwn(policy.provider!.operations,k) && source.operations[k].write),
       };
     },
   };
@@ -199,7 +215,8 @@ export default defineFacet((host, facet) => {
               !live(grant) ||
               (!grant.shared && (grant.agents || grant.requests)) ||
               (grant.requests && grant.agents) ||
-              (grant.direct && (!grant.requests || !!key || !grant.operations.some(k => provider.operations[k]?.write))) ||
+              (grant.operations.includes('push') && (!grant.requests || !grant.operations.includes('summary'))) ||
+              (grant.direct && (!grant.requests || !!key || !grant.operations.some(k => provider.operations[k]?.write && !provider.operations[k]?.sensitive))) ||
               !grant.operations.length ||
               new Set(grant.operations).size !== grant.operations.length ||
               !grant.operations.every((key) => Object.hasOwn(provider.operations, key))
@@ -389,16 +406,45 @@ export default defineFacet((host, facet) => {
             deny();
         };
         check();
+        const pushing = input.operation === 'push';
+        if (!pushing && (input.branch !== undefined || input.commit !== undefined)) deny();
         const request = (() => {
           try {
+            if (pushing) return provider.operations.summary.request(g.scope, { operation: 'summary' });
             return operation.request(g.scope, input);
           } catch {
             return deny();
           }
         })();
         const log = `${requester} ${workspace} ${input.operation} ${g.scope}`;
+        let preview: string | undefined;
+        if (pushing) {
+          const transport = pushBridge(snapshot);
+          const { branch, commit } = input;
+          if (!transport || !session || session.mode !== 'ask' || !session.operations.includes('summary') ||
+            !branch || !commit || input.page !== undefined || input.item !== undefined || input.text !== undefined ||
+            (review && !review.ticket.preview)) deny();
+          const bytes = await secrets.get({ thing, token: row.secret }, ctx);
+          if (!bytes) deny();
+          const credential = new TextDecoder().decode(bytes);
+          check();
+          const metadata = await send(provider, g.origin, credential, ctx.abortSignal, {
+            path: request.path, project: data => data,
+          }).catch(deny);
+          check();
+          const result = await transport.reviewedPush(ctx, workspace, source.name, g.origin, g.scope, g.identity,
+            metadata, { branch, commit }, credential, check, review?.ticket.preview).catch(deny);
+          if (review) {
+            await saved.update((current) => {
+              if (current.grant.revision === g.revision) record(current, `Verified ${log} ${branch} ${commit}`);
+              return current;
+            }, ctx);
+            return result;
+          }
+          preview = result;
+        }
         if (operation.write && !review && !direct) {
-          const ticket = { id: randomUUID(), requester, expires: Math.min(session?.expires ?? Infinity, Date.now() + 300000), input };
+          const ticket = { id: randomUUID(), requester, expires: Math.min(session?.expires ?? Infinity, Date.now() + 300000), input, ...(preview && { preview }) };
           await saved.update((current) => {
             check();
             if (current.grant.revision !== g.revision) deny();
@@ -408,6 +454,7 @@ export default defineFacet((host, facet) => {
             record(current, `Requested ${log}`);
             return current;
           }, ctx);
+          if (pushing) return 'Not pushed. Pending owner review in this session’s connector for up to five minutes.';
           return session ? 'Pending owner approval for up to five minutes while session access is active.' : 'Pending owner approval in this workspace for five minutes.';
         }
         if (review && !operation.write) deny();
@@ -481,7 +528,7 @@ export default defineFacet((host, facet) => {
               if (!session) return caller.kind === 'agent' && !grant.agents ? blank : grant;
               return { ...grant, agents: true, revision: session.id, expires: session.expires,
                 direct: session.mode === 'write' && !!grant.direct && !current(entries).managed,
-                operations: grant.operations.filter(k => session.operations.includes(k)) };
+                operations: grant.operations.filter(k => session.operations.includes(k) && (k !== 'push' || (session.mode === 'ask' && session.operations.includes('summary') && !!pushBridge(entries)))) };
             }
             // The owner needs the revision to revoke or replace suspended access.
             return owns(row) ? { ...grant, operations: [] } : blank;

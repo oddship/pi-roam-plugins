@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.0]
+
+- Add opt-in, owner-reviewed session pushes with Connector access 0.2.0. Existing grants and queued comments are preserved.
+
 ## [0.2.0]
 
 - Support opt-in, scoped session requests through Connector access. Existing grants are unchanged.

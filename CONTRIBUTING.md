@@ -10,3 +10,7 @@ Keep each change focused on one plugin unless it fixes a shared issue. Follow th
 - Identify the source and license of third-party material and preserve required notices.
 
 List the checks you ran and any you could not run in the pull request.
+
+## Git connector packages
+
+Author the shared transport in `plugins/oddship.access/git.ts`. The GitHub package is the source for the Git connector shell; Gitea and GitLab include standalone outputs so a single folder can still be installed. Keep service-specific API behavior in the provider modules. Run `node plugins/oddship.github/family.mjs` in the checkout to check the shell against both packages. To inspect one expected output, pass the service and file, e.g. `node plugins/oddship.github/family.mjs gitlab worker.ts`. Review differences before replacing a file. Test all three standalone packages and the session integrations described in `plugins/oddship.access/README.md`.

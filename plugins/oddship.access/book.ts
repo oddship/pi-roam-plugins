@@ -10,10 +10,11 @@ export function selection(offer: Offer, requested: string[], mode: Mode) {
   const writes = requested.filter((key) => offer.writes.includes(key));
   if (
     !requested.length ||
+    (writes.includes('push') && !reads.includes('summary')) ||
     new Set(requested).size !== requested.length ||
     reads.length + writes.length !== requested.length ||
     (mode === 'read' ? writes.length : !writes.length) ||
-    (mode === 'write' && !offer.direct)
+    (mode === 'write' && (!offer.direct || writes.includes('push')))
   )
     reject();
   return [...requested];

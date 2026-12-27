@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: MIT
+// Run in a separate test process. Redirect authenticated Git subprocesses to a disposable bare repository.
+import assert from 'node:assert/strict';
+import child, { execFileSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { promisify } from 'node:util';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { BACKGROUND_CONTEXT, until, withAbortSignal } from '@earendil-works/pi-roam/v1';
+import { ThisDevice } from '@earendil-works/pi-roam/v1/environments';
+import { OneThing } from '@earendil-works/pi-roam/v1/server';
+import { SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions';
+import {
+  owner,
+  testServer,
+  thingsStore,
+  within,
+  TEST_MODEL_PROVIDER,
+  testModelProvider,
+} from '@earendil-works/pi-roam/v1/testing';
+import { Agent, Owner } from './plugin.ts';
+const service = process.argv[2] ?? 'Gitea';
+assert.ok(['GitHub', 'GitLab', 'Gitea'].includes(service));
+const connector = `../oddship.${service.toLowerCase()}`;
+const { Kind, Manage } = await import(`${connector}/kit/contract.ts`);
+
+const ctx = withAbortSignal(AbortSignal.timeout(45000), BACKGROUND_CONTEXT);
+const temp = mkdtempSync(join(tmpdir(), 'git-session-'));
+const folder = join(temp, 'checkout');
+const remote = join(temp, 'remote.git');
+const origin = service === 'GitHub' ? 'https://api.github.com' : 'https://git.example.org';
+const scope = service === 'GitLab' ? '42' : 'team/project';
+const prefix = service === 'GitHub' ? '' : service === 'GitLab' ? '/api/v4' : '/api/v1';
+const url =
+  service === 'GitHub'
+    ? 'https://github.com/team/project.git'
+    : service === 'GitLab'
+      ? `${origin}/team/sub/project.git`
+      : `${origin}/${scope}.git`;
+const git = (...args) =>
+  execFileSync('git', args, {
+    cwd: temp,
+    encoding: 'utf8',
+    env: {
+      PATH: '/usr/bin:/bin',
+      HOME: temp,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_ALLOW_PROTOCOL: 'file',
+    },
+  }).trim();
+const original = child.execFile;
+const fetchBefore = globalThis.fetch;
+let server;
+let pushes = 0;
+try {
+  git('init', '-q', '--template=', '-b', 'main', folder);
+  git('init', '-q', '--bare', '--template=', '-b', 'main', remote);
+  git(
+    '-C',
+    folder,
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=' + ['test', 'example.org'].join('@'),
+    'commit',
+    '-q',
+    '--allow-empty',
+    '-m',
+    'example',
+  );
+  const commit = git('-C', folder, 'rev-parse', 'HEAD');
+  const token = randomUUID();
+  child.execFile = function (...args) {
+    return original(...args);
+  };
+  child.execFile[promisify.custom] = async (cmd, args, opts) => {
+    if (cmd !== 'git' || !opts?.env?.GIT_CONFIG_VALUE_0) return promisify(original)(cmd, args, opts);
+
+    assert.ok(args.includes(url));
+    assert.ok(!args.join(' ').includes(token));
+    if (args.includes('push')) pushes++;
+    const env = { ...opts.env, GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_COUNT: '0' };
+    delete env.GIT_CONFIG_VALUE_0;
+    return promisify(original)(
+      cmd,
+      args.map((arg) => (arg === url ? remote : arg)),
+      { ...opts, env },
+    );
+  };
+  syncBuiltinESMExports();
+  server = await testServer(
+    { plugins: [import.meta.dirname, join(import.meta.dirname, connector), TEST_MODEL_PROVIDER] },
+    ctx,
+  );
+  await server.host.root(async (root) => {
+    const vault = await root.get(OneThing, { kind: 'pi.secrets.file' });
+    await until(vault.thing, Boolean, within('test vault', root));
+  }, ctx);
+  const db = await thingsStore(server.host, ctx);
+  const me = await owner(server, ctx);
+  const by = { kind: 'person', person: me.person };
+  const machine = await server.host.root(
+    async (root) => (await root.get(OneThing, { kind: ThisDevice.name })).thing.value,
+    ctx,
+  );
+  const provider = await testModelProvider(server, { workspace: db.pi, by: me, script: ['Ready'] }, ctx);
+  const workspace = await db.makeWorkspace(
+    {
+      workspace: db.pi,
+      kind: SessionWorkspace.name,
+      by,
+      name: 'Push test',
+      input: {
+        model: { provider, model: 'faux-1', thinking: 'off' },
+        location: { kind: 'folder', location: { machine, folder } },
+      },
+    },
+    ctx,
+  );
+  const thing = await db.make({ kind: Kind.name, workspace, name: service, input: {}, by }, ctx);
+  globalThis.fetch = async (url) => {
+    if (url === `${origin}${prefix}/user`) return Response.json({ login: 'fixture', username: 'fixture' });
+    assert.equal(
+      url,
+      service === 'GitLab' ? `${origin}${prefix}/projects/42` : `${origin}${prefix}/repos/${scope}`,
+    );
+    return Response.json({ id: 42, full_name: scope, path_with_namespace: 'team/sub/project' });
+  };
+  const client = await server.client(me, ctx);
+  await client.root(async (root) => {
+    const manager = await root.get(Manage, {});
+    const account = await root.get(Kind.contract, { workspace, thing });
+    const review = await root.get(Owner, { workspace });
+    const operations = ['summary', 'push'];
+    const grant = {
+      revision: '',
+      identity: '',
+      scope,
+      origin,
+      operations,
+      shared: true,
+      requests: true,
+      agents: false,
+      expires: 0,
+    };
+    await assert.rejects(
+      manager.configure({ workspace, thing, token, grant: { ...grant, requests: false, agents: true } }, root),
+    );
+    await manager.configure({ workspace, thing, token, grant }, root);
+    await until(account.grant, (g) => !!g.revision, within('configured', root));
+    await server.host.root(
+      async (worker) => {
+        const broker = await worker.get(Agent, { workspace });
+        const api = await worker.get(Kind.contract, { workspace, thing });
+        const input = { service, scope, operations, mode: 'ask', reason: 'Publish the test branch' };
+        const { id } = await broker.request({ input }, worker);
+        await review.decide({ id, action: 'allow', mode: 'ask', minutes: 5 }, root);
+        await until(api.grant, (g) => g.operations.includes('push'), within('session access', worker));
+        const change = { operation: 'push', branch: 'main', commit };
+        const propose = () => api.run({ revision: id, input: change }, worker);
+        await assert.rejects(account.run({ revision: account.grant.value.revision, input: change }, root));
+        assert.match(await propose(), /Not pushed/);
+        const pending = async () =>
+          (await until(account.pending, (q) => q.length === 1, within('proposal', root)))[0];
+        const ticket = await pending();
+        assert.equal(JSON.parse(ticket.preview).commit, commit);
+        assert.ok(!ticket.preview.includes(token));
+        await account.decide({ id: ticket.id, approve: false }, root);
+        await until(account.pending, (q) => !q.length, within('denied', root));
+        await propose();
+        const approved = await pending();
+        assert.equal(pushes, 0);
+        const confirm = () => account.decide({ id: approved.id, approve: true }, root);
+        assert.match(await confirm(), /Verified/);
+        await assert.rejects(confirm());
+        assert.equal(pushes, 1);
+        assert.equal(git('-C', remote, 'rev-parse', 'refs/heads/main'), commit);
+        await review.decide({ id, action: 'revoke' }, root);
+        await assert.rejects(propose());
+      },
+      ctx,
+      { principal: { kind: 'worker', session: workspace } },
+    );
+  }, ctx);
+  assert.deepEqual(server.errors, []);
+  console.log(service, 'session push approval, denial, verification, replay and revoke passed');
+} finally {
+  child.execFile = original;
+  syncBuiltinESMExports();
+  globalThis.fetch = fetchBefore;
+  await server?.stop(ctx);
+  rmSync(temp, { recursive: true, force: true });
+}

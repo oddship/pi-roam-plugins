@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.0]
+
+- Add one shared, reviewed Git transport for GitHub, Gitea and GitLab. Direct pushes are disabled.
+
 ## [0.1.0]
 
 - Discover requestable connectors and review scoped session access in chat.

@@ -11,7 +11,11 @@ Scope: Repository (owner/name). Destination: https://api.github.com.
 - **comment** · Owner approval — Post a conversation comment by issue or pull request number
 - **workflows** · Read — Workflow run status by page, without logs or artifacts
 
-Use a token limited to the selected repository. Pull request files show names and counts, not patches. This connector cannot push commits or run workflows.
+Use a token limited to the selected repository. Pull request files show names and counts, not patches.
+
+## Reviewed Git push
+
+With [Connector access 0.2.0](../oddship.access/#reviewed-git-pushes), enable **Let agents request session access** on a shared service account and select **summary** and **push**. The token needs repository write permission. Use a trusted local checkout and request both operations in `ask` mode. Each proposal needs separate owner approval in the session connector. Direct comment permissions never authorize a push. Review the full outgoing history before publishing. No force, tags or deletes.
 
 ## Install
 

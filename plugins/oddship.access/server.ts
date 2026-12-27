@@ -7,6 +7,7 @@ import {
   deny,
   forbidden,
   sessionOf,
+  until,
   type Ctx,
   type PiRoamPrincipal,
   type PersonId,
@@ -16,12 +17,16 @@ import {
 import {
   admitOwner,
   Gives,
+  callerKey, OneThing, SessionAccess,
   ServerCommands,
   ServerRuntime,
   Things,
   type ServerCommand,
 } from '@earendil-works/pi-roam/v1/server';
-import { SessionControl } from '@earendil-works/pi-roam/v1/sessions';
+import { ThisDevice } from '@earendil-works/pi-roam/v1/environments';
+import { agentsHoldWork } from '@earendil-works/pi-roam/v1/server/control';
+import { destination, transfer, type Change } from './git.ts';
+import { AgentKind, SessionControl } from '@earendil-works/pi-roam/v1/sessions';
 import { app, Agent, Owner, type Offer } from './plugin.ts';
 import { SessionRemoved } from '@earendil-works/pi-roam/v1/server/sessions';
 import { Book } from './book.ts';
@@ -80,7 +85,28 @@ export default defineFacet((host, facet) => {
     for (const update of listeners.get(session) ?? []) update();
     listeners.delete(session);
   });
+  async function checkout(ctx: Context, workspace: WorkspaceId) {
+    const session = sessionOf(workspace);
+    if (!await agentsHoldWork(session, ctx)) unavailable();
+    const device = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value;
+    const access = await ctx.get(SessionAccess, { session, callerKey: callerKey(ctx.principal as PiRoamPrincipal) });
+    const answer = await until(access.answer, value => value !== undefined, ctx);
+    if (!answer) unavailable();
+    const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: answer.agentThing });
+    const location = await until(agent.location, value => value !== undefined, ctx);
+    if (!location || String(location.machine) !== String(device)) unavailable();
+    return location.folder;
+  }
   const bridge = {
+    async reviewedPush(ctx: Context, workspace: WorkspaceId, service: string, origin: string, scope: string,
+      identity: string, metadata: unknown, change: Change, credential: string, check: () => void, approved?: string) {
+      const target = destination(service, origin, scope, identity, metadata);
+      const folder = await checkout(ctx, workspace);
+      return transfer(folder, target, change, credential, async () => {
+        if (await checkout(ctx, workspace) !== folder) unavailable();
+        check();
+      }, ctx.abortSignal, approved);
+    },
     name: 'oddship-session-access',
     protocol: 1,
     watch,

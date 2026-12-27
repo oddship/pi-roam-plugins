@@ -1,6 +1,6 @@
 {
   "name": "oddship.access",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "private": true,
   "chord": {
@@ -10,7 +10,8 @@
   },
   "scripts": {
     "check": "tsc --noEmit && pi-roam plugin check .",
-    "test": "node --import @earendil-works/pi-roam/v1/testing/register check.mjs"
+    "test": "node git.test.mjs && node --import @earendil-works/pi-roam/v1/testing/register check.mjs",
+    "test:push": "node --import @earendil-works/pi-roam/v1/testing/register git.integration.mjs"
   },
   "peerDependencies": {
     "@earendil-works/elanor-react": "^0.3.0",
