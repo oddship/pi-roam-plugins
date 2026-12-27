@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+
+- Guide agents to check checkout history, distinguish reviewed and direct pushes, and verify the remote tip.
 ## [0.4.0]
 
 - Support explicit, branch-scoped direct push sessions. Existing grants do not gain push authority.

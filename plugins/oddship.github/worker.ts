@@ -26,6 +26,10 @@ export default defineFacet((_host, self) => {
     const guidance = [
       `Use the ${provider.name} connector for matching requests. Resource: ${provider.resource}.`,
       `Inspect api("${namespace}") for scope and arguments before calling tools.`,
+      operations.includes('push') && 'Push only when asked. Verify repository, branch, HEAD and outgoing changes. Check git rev-parse --is-shallow-repository; the connector requires full history. Use the connector only; no force, tags or deletes.',
+      writes.includes('push') && 'A push proposal is not publication. Wait for the owner to approve the exact push separately.',
+      direct.includes('push') && `Direct pushes only to ${JSON.stringify(grant.pushBranch)}. ${grant.expires ? 'Time-limited.' : 'Trusted until revoked.'} Do not ask again for a matching authorized push.`,
+      operations.includes('push') && 'Report success only when the remote branch tip matches the requested SHA. If uncertain, verify the tip; never blindly retry.',
       reads.length && `Read: ${reads.map(agentKind).join(', ')}.`,
       direct.length && `Direct changes (no additional approval): ${direct.map(agentKind).join(', ')}.`,
       writes.length && `Request owner approval: ${writes.map(agentKind).join(', ')}. Pending requests are not completed writes.`,

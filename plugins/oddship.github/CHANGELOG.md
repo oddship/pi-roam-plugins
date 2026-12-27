@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Guide agents to check checkout history, distinguish reviewed and direct pushes, and verify the remote tip.
 - Let the owner share indefinite GitHub push trust across matching sessions in one coding project. Session scope remains the default.
 
 ## [0.4.0]

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Guide agents to replace pending requests, reuse grants and distinguish project trust from unlimited duration.
 - Allow the requesting conversation to withdraw a pending request and immediately submit a corrected one.
 
 - Let the owner share indefinite GitHub push trust across matching sessions in one coding project. Session scope remains the default.
