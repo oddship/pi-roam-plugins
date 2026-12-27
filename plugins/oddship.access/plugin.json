@@ -1,6 +1,6 @@
 {
   "name": "oddship.access",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "title": "Connector access",
   "description": "Review session requests for scoped connector operations.",
   "requires": [

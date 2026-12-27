@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Server only. No caller-provided Git arguments, config, credentials in URLs or shell expansion.
 import { execFile } from 'node:child_process';
-import { access, constants, lstat, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, constants, lstat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -74,6 +74,38 @@ async function absent(path: string) {
   throw Error('Unsupported checkout');
 }
 
+// An operator may arm this exact, single-update pre-push gate after release review.
+// Reconstruct it from validated values; never execute checkout-supplied code with Git credentials.
+export function releaseGate(url: string, change: Change, before: string) {
+  validate(change);
+  requireValid(sha.test(before) && !/['\x00-\x1f\x7f]/.test(url));
+  return `#!/bin/sh
+# Single update from ${before}
+[ "$2" = '${url}' ] || exit 1
+${updateCheck(change, before)}`;
+}
+
+function updateCheck(change: Change, before: string) {
+  return `read -r src new dst old || exit 1
+[ "$new" = '${change.commit}' ] && [ "$dst" = 'refs/heads/${change.branch}' ] && [ "$old" = '${before}' ] || exit 1
+if read -r more; then exit 1; fi
+exit 0
+`;
+}
+
+async function gateAt(path: string, url: string, change: Change) {
+  const stat = await lstat(path).catch((e: NodeJS.ErrnoException) => {
+    if (e.code !== 'ENOENT') throw e;
+  });
+  if (!stat) return;
+  requireValid(stat.isFile() && stat.size <= 8192 && (await realpath(path)) === path);
+  await access(path, constants.X_OK);
+  const data = await readFile(path);
+  const before = /^#!\/bin\/sh\n# Single update from ([0-9a-f]{40})\n/.exec(data.toString())?.[1];
+  requireValid(before && data.equals(Buffer.from(releaseGate(url, change, before))));
+  return before;
+}
+
 // The caller supplies a server-resolved checkout and authenticated destination. Tests use a local bare remote without auth.
 export async function transfer(
   folder: string,
@@ -87,7 +119,9 @@ export async function transfer(
   validate(change);
   const { branch, commit } = change;
   const ref = `refs/heads/${branch}`;
-  requireValid(approved === undefined || typeof approved === 'string' || (!!approved && typeof approved === 'object'));
+  requireValid(
+    approved === undefined || typeof approved === 'string' || (!!approved && typeof approved === 'object'),
+  );
   if (typeof approved === 'object')
     requireValid(
       approved.folder === folder &&
@@ -104,8 +138,8 @@ export async function transfer(
   const source = join(folder, '.git');
   const objects = join(source, 'objects');
   requireValid((await realpath(objects)) === objects && (await lstat(objects)).isDirectory());
-  // Never silently skip an existing release gate. Custom hook configurations require manual publication.
-  await absent(join(source, 'hooks', 'pre-push'));
+  const hook = join(source, 'hooks', 'pre-push');
+  const gate = await gateAt(hook, target.url, change);
   await absent(join(source, 'objects', 'info', 'alternates'));
   await absent(join(source, 'shallow'));
   const dir = await mkdtemp(join(tmpdir(), 'review-git-'));
@@ -141,26 +175,26 @@ export async function transfer(
         await exec('git', ['-c', 'http.followRedirects=false', ...args], { ...options, env: { ...env, ...extra } })
       ).stdout.trim();
     };
-    const config = await run([
-      'config',
-      '--no-includes',
-      '--file',
-      join(source, 'config'),
-      '--name-only',
-      '--list',
-    ]);
-    requireValid(!/^(core\.hookspath|include(if)?\.|extensions\.)/im.test(config));
-    // Inspect effective hook configuration without passing credentials or running repository commands.
-    const keys = (
-      await exec('git', ['config', '--name-only', '--list'], {
-        ...options,
-        cwd: folder,
-        env: { PATH: env.PATH, HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME },
-      })
-    ).stdout;
-    requireValid(!/^core\.hookspath$/im.test(keys));
     const checkHead = async () => {
-      await absent(join(source, 'hooks', 'pre-push'));
+      const config = await run([
+        'config',
+        '--no-includes',
+        '--file',
+        join(source, 'config'),
+        '--name-only',
+        '--list',
+      ]);
+      requireValid(!/^(core\.hookspath|include(if)?\.|extensions\.)/im.test(config));
+      // Inspect effective hook configuration without passing credentials or running repository commands.
+      const keys = (
+        await exec('git', ['config', '--name-only', '--list'], {
+          ...options,
+          cwd: folder,
+          env: { PATH: env.PATH, HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME },
+        })
+      ).stdout;
+      requireValid(!/^core\.hookspath$/im.test(keys));
+      requireValid((await gateAt(hook, target.url, change)) === gate);
       requireValid((await run([`--git-dir=${source}`, 'rev-parse', '--verify', 'HEAD'])) === commit);
     };
     await checkHead();
@@ -175,7 +209,8 @@ export async function transfer(
     };
     await guard();
     const before = await tip();
-    requireValid(commit !== before);
+    const expected = before || '0'.repeat(40);
+    requireValid(commit !== before && (!gate || gate === expected));
     if (before) await run(['merge-base', '--is-ancestor', before, commit]);
     const count = await run(['rev-list', '--count', before ? `${before}..${commit}` : commit]);
     const preview = JSON.stringify({
@@ -190,12 +225,16 @@ export async function transfer(
     if (approved === undefined) return preview;
     if (typeof approved === 'string') requireValid(approved === preview);
     // Compare Git's actual advertisement, not just the earlier ls-remote. No force options.
-    const expected = before || '0'.repeat(40);
-    await writeFile(
-      join(dir, 'pre-push'),
-      `#!/bin/sh\nread -r src new dst old || exit 1\n[ "$new" = '${commit}' ] && [ "$dst" = '${ref}' ] && [ "$old" = '${expected}' ] || exit 1\nif read -r more; then exit 1; fi\nexit 0\n`,
-      { mode: 0o700 },
-    );
+    // Recheck the checkout lock against the trusted snapshot at Git's dispatch boundary.
+    const quoted = "'" + hook.replaceAll("'", "'\\''") + "'";
+    const lock = gate
+      ? `[ -x ${quoted} ] && [ ! -L ${quoted} ] && cmp -s ${quoted} "$GIT_DIR/release" || exit 1`
+      : `[ ! -e ${quoted} ] && [ ! -L ${quoted} ] || exit 1`;
+    const script = gate
+      ? releaseGate(target.url, change, expected)
+      : `#!/bin/sh\n${updateCheck(change, expected)}`;
+    await writeFile(join(dir, 'release'), script, { mode: 0o700 });
+    await writeFile(join(dir, 'pre-push'), `#!/bin/sh\n${lock}\nexec "$GIT_DIR/release" "$@"\n`, { mode: 0o700 });
     await access(join(dir, 'pre-push'), constants.X_OK);
     await checkHead();
     await guard();

@@ -2,10 +2,10 @@
 // No network, inherited Git configuration, personal identities or installed plugins.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { destination, transfer, validate } from './git.ts';
+import { destination, releaseGate, transfer, validate } from './git.ts';
 import { selection } from './book.ts';
 
 const offer = { reads: ['summary'], writes: ['push'], direct: true };
@@ -112,7 +112,50 @@ try {
     }),
   );
   assert.equal(tip(), first);
+  const hooks = join(folder, '.git', 'hooks');
+  mkdirSync(hooks, { recursive: true });
+  const hook = join(hooks, 'pre-push');
+  const arm = (script) => writeFileSync(hook, script, { mode: 0o700 });
+  const gate = releaseGate(url, change, first);
+  for (const invalid of [
+    '#!/bin/sh\nexit 1\n',
+    gate + 'exit 0\n',
+    releaseGate(url + '-other', change, first),
+    releaseGate(url, { ...change, branch: 'other' }, first),
+    releaseGate(url, { ...change, commit: first }, first),
+    releaseGate(url, change, '0'.repeat(40)),
+  ]) {
+    arm(invalid);
+    await assert.rejects(submit(next));
+  }
+  rmSync(hook);
+  writeFileSync(join(root, 'copy'), gate, { mode: 0o700 });
+  symlinkSync(join(root, 'copy'), hook);
+  await assert.rejects(submit(next));
+  rmSync(hook);
+  arm(gate);
+  let guards = 0;
+  await assert.rejects(
+    submit(next, async () => {
+      if (++guards === 2) arm('#!/bin/sh\nexit 1\n');
+    }),
+  );
+  assert.equal(guards, 2);
+  assert.equal(tip(), first);
+  arm(gate);
+  assert.equal(await submit(), next);
   await submit(next);
+  rmSync(hook);
+  const side = { ...change, branch: 'release' };
+  arm(releaseGate(url, side, '0'.repeat(40)));
+  await transfer(folder, target, side, null, async () => {}, undefined, {
+    branch: side.branch,
+    repository: url,
+    id: target.id,
+    folder,
+  });
+  assert.equal(git('-C', url, 'rev-parse', 'refs/heads/release'), side.commit);
+  rmSync(hook);
   assert.equal(tip(), change.commit);
   const second = change.commit;
   change.commit = commit();
@@ -137,7 +180,9 @@ try {
   git('-C', folder, 'config', '--unset', 'core.hooksPath');
   writeFileSync(join(folder, '.git', 'config'), '[include]\npath = gates\n', { flag: 'a' });
   await assert.rejects(submit());
-  console.log('Destination, approval, local creation, fast-forward and refusal tests passed');
+  console.log(
+    'Destination, approval, local creation, scoped release gates, fast-forward and refusal tests passed',
+  );
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.1]
+
+- Honor exact, single-update release gates with connector credentials. Unknown pre-push hooks still block publication.
+
 ## [0.3.0]
 
 - Support explicit, branch-scoped direct push sessions. Existing grants do not gain push authority.
