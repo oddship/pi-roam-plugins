@@ -1,0 +1,7 @@
+{
+	"name": "oddship.trackers",
+	"version": "0.1.0",
+	"title": "Trackers",
+	"description": "Log measurements and puzzle scores, chart history and review weekly trends.",
+	"requires": ["pi.harness"]
+}
