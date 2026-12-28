@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { pushError, type PushStage } from './push-errors.ts';
+
 const exec = promisify(execFile);
 const sha = /^[0-9a-f]{40}$/;
 export type Change = { branch: string; commit: string };
@@ -116,34 +118,37 @@ export async function transfer(
   signal?: AbortSignal,
   approved?: string | { branch: string; repository: string; id: string; folder: string },
 ) {
-  validate(change);
-  const { branch, commit } = change;
-  const ref = `refs/heads/${branch}`;
-  requireValid(
-    approved === undefined || typeof approved === 'string' || (!!approved && typeof approved === 'object'),
-  );
-  if (typeof approved === 'object')
-    requireValid(
-      approved.folder === folder &&
-        approved.branch === branch &&
-        approved.repository === target.url &&
-        approved.id === target.id,
-    );
-  requireValid(
-    credential === null
-      ? target.url.startsWith('/')
-      : target.url.startsWith('https://') && /^[!-~]+$/.test(credential),
-  );
-  requireValid(!/[:\x00-\x1f\x7f]/.test(folder) && (await realpath(folder)) === folder);
-  const source = join(folder, '.git');
-  const objects = join(source, 'objects');
-  requireValid((await realpath(objects)) === objects && (await lstat(objects)).isDirectory());
-  const hook = join(source, 'hooks', 'pre-push');
-  const gate = await gateAt(hook, target.url, change);
-  await absent(join(source, 'objects', 'info', 'alternates'));
-  await absent(join(source, 'shallow'));
-  const dir = await mkdtemp(join(tmpdir(), 'review-git-'));
+  let stage: PushStage = 'approval';
+  let dir: string | undefined;
   try {
+    validate(change);
+    const { branch, commit } = change;
+    const ref = `refs/heads/${branch}`;
+    requireValid(
+      approved === undefined || typeof approved === 'string' || (!!approved && typeof approved === 'object'),
+    );
+    if (typeof approved === 'object')
+      requireValid(
+        approved.folder === folder &&
+          approved.branch === branch &&
+          approved.repository === target.url &&
+          approved.id === target.id,
+      );
+    requireValid(
+      credential === null
+        ? target.url.startsWith('/')
+        : target.url.startsWith('https://') && /^[!-~]+$/.test(credential),
+    );
+    stage = 'checkout';
+    requireValid(!/[:\x00-\x1f\x7f]/.test(folder) && (await realpath(folder)) === folder);
+    const source = join(folder, '.git');
+    const objects = join(source, 'objects');
+    requireValid((await realpath(objects)) === objects && (await lstat(objects)).isDirectory());
+    const hook = join(source, 'hooks', 'pre-push');
+    const gate = await gateAt(hook, target.url, change);
+    await absent(join(source, 'objects', 'info', 'alternates'));
+    await absent(join(source, 'shallow'));
+    dir = await mkdtemp(join(tmpdir(), 'review-git-'));
     const env = {
       PATH: '/usr/bin:/bin',
       HOME: dir,
@@ -176,6 +181,7 @@ export async function transfer(
       ).stdout.trim();
     };
     const checkHead = async () => {
+      stage = 'checkout';
       const config = await run([
         'config',
         '--no-includes',
@@ -195,6 +201,7 @@ export async function transfer(
       ).stdout;
       requireValid(!/^core\.hookspath$/im.test(keys));
       requireValid((await gateAt(hook, target.url, change)) === gate);
+      stage = 'head';
       requireValid((await run([`--git-dir=${source}`, 'rev-parse', '--verify', 'HEAD'])) === commit);
     };
     await checkHead();
@@ -207,10 +214,16 @@ export async function transfer(
       requireValid(sha.test(id) && name === ref);
       return id;
     };
+    stage = 'guard';
     await guard();
+    stage = 'read';
     const before = await tip();
     const expected = before || '0'.repeat(40);
-    requireValid(commit !== before && (!gate || gate === expected));
+    stage = 'current';
+    requireValid(commit !== before);
+    stage = 'approval';
+    requireValid(!gate || gate === expected);
+    stage = 'ancestry';
     if (before) await run(['merge-base', '--is-ancestor', before, commit]);
     const count = await run(['rev-list', '--count', before ? `${before}..${commit}` : commit]);
     const preview = JSON.stringify({
@@ -223,9 +236,11 @@ export async function transfer(
       commits: count,
     });
     if (approved === undefined) return preview;
+    stage = 'approval';
     if (typeof approved === 'string') requireValid(approved === preview);
     // Compare Git's actual advertisement, not just the earlier ls-remote. No force options.
     // Recheck the checkout lock against the trusted snapshot at Git's dispatch boundary.
+    stage = 'checkout';
     const quoted = "'" + hook.replaceAll("'", "'\\''") + "'";
     const lock = gate
       ? `[ -x ${quoted} ] && [ ! -L ${quoted} ] && cmp -s ${quoted} "$GIT_DIR/release" || exit 1`
@@ -237,16 +252,19 @@ export async function transfer(
     await writeFile(join(dir, 'pre-push'), `#!/bin/sh\n${lock}\nexec "$GIT_DIR/release" "$@"\n`, { mode: 0o700 });
     await access(join(dir, 'pre-push'), constants.X_OK);
     await checkHead();
+    stage = 'guard';
     await guard();
+    stage = 'send';
     await run(
       ['-c', `core.hooksPath=${dir}`, 'push', '--porcelain', '--no-follow-tags', target.url, `${commit}:${ref}`],
       true,
     );
+    stage = 'verify';
     requireValid((await tip()) === commit);
     return `Verified ${ref} at ${commit}`;
-  } catch {
-    throw Error('Push not confirmed. Check the remote branch before any retry.');
+  } catch (error) {
+    throw pushError(stage, error);
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => { throw pushError('cleanup'); });
   }
 }

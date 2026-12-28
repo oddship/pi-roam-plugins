@@ -30,6 +30,7 @@ for (const id of service.slice(1)) {
     sync(id, file, file === 'plugin.ts' ? source.replaceAll('nomad', id) : source);
   }
 }
+for (const id of git) sync(id, 'kit/push-errors.ts', read('access', 'push-errors.ts'));
 for (const id of git.slice(1)) {
   for (const file of shell) {
     const source = execFileSync(process.execPath, [path('github', 'family.mjs'), id, file], { encoding: 'utf8' });

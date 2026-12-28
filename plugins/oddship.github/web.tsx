@@ -14,6 +14,7 @@ import {
 } from '@earendil-works/pi-roam/v1/web';
 import { Link } from '@earendil-works/elanor-react';
 import { recovery } from './kit/problems.ts';
+import { pushDiagnostic } from './kit/push-errors.ts';
 import { present, type Result } from './kit/result.ts';
 import { useEffect, useRef, useState } from 'react';
 import { app, provider } from './plugin.ts';
@@ -295,6 +296,8 @@ function Review({ workspace, thing, held, now }: ViewProps & { now: number }) {
       const ticket = pending.find(entry => entry.id === id);
       report(approve && ticket ? present(grant, ticket.input, result.value) : result.value);
     }
+    else if (approve && result.kind === 'failed' && pending.some(t => t.id === id && t.input.operation === 'push'))
+      report(pushDiagnostic(result.error) ?? recovery(result, verifyWrite));
     else report(approve ? `${recovery(result, 'Approval outcome unknown.')} ${verifyWrite}` : recovery(result, 'Denial not confirmed. Check pending requests.'));
   }
   return <>
@@ -358,6 +361,7 @@ function PushReview({ workspace, id }: { workspace: WorkspaceId; id: string }) {
   async function decide(approve: boolean) {
     if (!manage || action.pending || !ticket || ticket.expires <= Date.now()) return;
     const result = await action.run(ctx => manage.decide({ id, approve }, ctx));
+    if (approve && result.kind === 'failed') return report(pushDiagnostic(result.error) ?? recovery(result, verifyWrite));
     report(result.kind === 'done' ? approve && held ? present(held.data.grant, ticket.input, result.value) : result.value : approve ? `Push not confirmed. ${verifyWrite}` : 'Denial not confirmed.');
   }
   if (message || action.pending) return <Feedback message={message || 'Processing GitHub review…'} />;

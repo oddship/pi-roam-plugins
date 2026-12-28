@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report which push step failed and common Git errors without exposing raw output or credentials.
 - Inspect request details before deciding, see why a request closed and get recovery instructions for unavailable access. Session history is now structured and still memory-only.
 - Guide agents to replace pending requests, reuse grants and distinguish project trust from unlimited duration.
 - Allow the requesting conversation to withdraw a pending request and immediately submit a corrected one.

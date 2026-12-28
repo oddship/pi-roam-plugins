@@ -57,6 +57,7 @@ const original = child.execFile;
 const fetchBefore = globalThis.fetch;
 let server;
 let pushes = 0;
+let failRead = false;
 try {
   git('init', '-q', '--template=', '-b', 'main', folder);
   git('init', '-q', '--bare', '--template=', '-b', 'main', remote);
@@ -83,6 +84,9 @@ try {
 
     assert.ok(args.includes(url));
     assert.ok(!args.join(' ').includes(token));
+    if (failRead && args.includes('ls-remote')) {
+      throw Object.assign(Error(token), { stderr: `fatal: Authentication failed for ${url} ${token}` });
+    }
     if (args.includes('push')) pushes++;
     const env = { ...opts.env, GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_COUNT: '0' };
     delete env.GIT_CONFIG_VALUE_0;
@@ -181,6 +185,13 @@ try {
         const change = { operation: 'push', branch: 'main', commit };
         const propose = () => api.run({ revision: id, input: change }, worker);
         await assert.rejects(account.run({ revision: account.grant.value.revision, input: change }, root));
+        failRead = true;
+        await assert.rejects(propose(), error => {
+          assert.match(error.message, /Could not read the remote branch before pushing. Git authentication failed/);
+          assert.ok(!error.message.includes(token) && !error.message.includes(url));
+          return true;
+        });
+        failRead = false;
         if (direct) {
           if (forever) assert.equal(api.grant.value.expires, 0);
           assert.equal(api.grant.value.pushBranch, 'main');
@@ -190,6 +201,7 @@ try {
           repoId = 42;
           assert.equal(pushes, 0);
           assert.match(await propose(), /Verified/);
+          await assert.rejects(propose(), /already points to the requested commit/);
           assert.equal(git('-C', remote, 'rev-parse', 'refs/heads/main'), commit);
           git(
             '-C',

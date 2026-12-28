@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { pushDiagnostic, pushError } from './kit/push-errors.ts';
 import { randomUUID } from 'node:crypto';
 import {
   PI_WORKSPACE,
@@ -474,10 +475,14 @@ export default defineFacet((host, facet) => {
             check();
             const metadata = await send(provider, g.origin, credential, ctx.abortSignal, {
               path: request.path, project: data => data,
-            }).catch(deny);
+            }).catch(() => { throw forbidden(pushError('metadata').message); });
             dispatch();
             return transport.reviewedPush(ctx, workspace, source.name, g.origin, g.scope, g.identity,
-              metadata, { branch, commit }, credential, check, approval).catch(() => refuse('push'));
+              metadata, { branch, commit }, credential, check, approval).catch(error => {
+                const message = error instanceof Error && pushDiagnostic(error.message);
+                if (message) throw forbidden(message);
+                refuse('push');
+              });
           };
           if (review || authorized) return tracked(push);
           preview = await push(check);

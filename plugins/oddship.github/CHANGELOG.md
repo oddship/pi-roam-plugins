@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report which push step failed and common Git errors without exposing raw output or credentials.
 - Show operation summaries, trusted service links and owner-only structured activity. Preserve earlier audit entries.
 - Suspend grants when selected operation definitions change. Explain how to renew or correct access.
 - Show the full proposed change and expandable request details before approving a write.

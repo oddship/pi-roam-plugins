@@ -27,6 +27,7 @@ import {
 } from '@earendil-works/pi-roam/v1/server';
 import { ThisDevice } from '@earendil-works/pi-roam/v1/environments';
 import { agentsHoldWork } from '@earendil-works/pi-roam/v1/server/control';
+import { pushError } from './push-errors.ts';
 import { destination, transfer, validateBranch, type Change } from './git.ts';
 import { AgentKind, SessionControl } from '@earendil-works/pi-roam/v1/sessions';
 import { app, Agent, Owner, type Offer } from './plugin.ts';
@@ -148,8 +149,10 @@ export default defineFacet((host, facet) => {
     },
     async reviewedPush(ctx: Context, workspace: WorkspaceId, service: string, origin: string, scope: string,
       identity: string, metadata: unknown, change: Change, credential: string, check: () => void, approved?: string | { branch: string; repository: string; id: string; folder: string }) {
-      const target = destination(service, origin, scope, identity, metadata);
-      const folder = await checkout(ctx, workspace);
+      let target;
+      try { target = destination(service, origin, scope, identity, metadata); }
+      catch { throw pushError('destination'); }
+      const folder = await checkout(ctx, workspace).catch(() => { throw pushError('checkout'); });
       return transfer(folder, target, change, credential, async () => {
         if (await checkout(ctx, workspace) !== folder) unavailable();
         check();

@@ -101,7 +101,7 @@ try {
   );
   assert.match(await submit(preview), /Verified/);
   assert.equal(tip(), first);
-  await assert.rejects(submit(preview));
+  await assert.rejects(submit(preview), /already points/);
   change.commit = commit();
   const next = await submit();
   assert.equal(JSON.parse(next).before, first);
@@ -171,9 +171,9 @@ try {
   assert.equal(tip(), first);
   git('-C', url, 'update-ref', 'refs/heads/main', second, first);
   git('-C', folder, 'checkout', '-q', '--detach', first);
-  await assert.rejects(submit()); // changed checkout
+  await assert.rejects(submit(), /Local HEAD/);
   change.commit = first;
-  await assert.rejects(submit()); // non-fast-forward
+  await assert.rejects(submit(), /Fast-forward check/);
   git('-C', folder, 'config', 'core.hooksPath', 'gates');
   change.branch = 'new';
   await assert.rejects(submit());
