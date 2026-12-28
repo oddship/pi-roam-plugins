@@ -1,0 +1,19 @@
+# Historical Linux boundary experiment
+
+This Python sketch predates the integrated TypeScript worker. It is not imported by the plugin. See the [current deployment gate and attribution](../README.md); the notes below describe the original probe only.
+
+## Why a worker
+
+`engine.ts` normally invokes `chromium.launchPersistentContext` as Pi's own user. That is not a supported way to start sandboxed Chrome as root. The upstream remote adapter uses a loopback WebSocket bridge, which is not the boundary wanted here. `sandbox_probe.py` instead sketches a fixed, local systemd service invoking Chrome directly as a separate ephemeral UID, with inherited binary pipes only. No shell, sudo wrapper, setuid program, account creation command, ports, copied profiles, URLs from callers or browser-controlled host commands. Never grant another process permission to call arbitrary `systemd-run` as root.
+
+Every launch would use its own transient `DynamicUser` identity (assigned by systemd at service start, not a persistent login), new private temporary profile and private network namespace **without any external networking**. The worker refuses root, extra groups, capabilities, unsafe executable ownership or non-loopback interfaces. Chrome retains its default sandbox. The only CDP requests are `Browser.getVersion` and `Browser.close` on the blank browser. Host traffic, browser profiles, Tailscale, files, authentication and web navigation are out of scope. A watchdog bounds service lifetime if pipes close uncleanly. The IPC parser has response size and time limits. This experiment does not isolate a malicious Pi server, prevent reads of all world-readable host files or establish a production security boundary.
+
+## Validation and gates
+
+From `plugins/oddship.browser/`, run `/usr/bin/python3 -B -m unittest discover -s prototype`. Tests construct the service specification, compile (not execute) the worker and test framing with local fake pipes. No dependencies or network required.
+
+**Not executed:** the optional `--offline-chrome-probe` live process path. Before any run, require owner approval for transient service/dynamic UID allocation, security review of a trusted non-writable checkout, systemd 255+ with all requested directives supported, Python 3, a root-owned distribution Chrome at `/opt/google/chrome/chrome`, and usable Chrome-specific user namespaces. Do not run privileged scripts in a shared editable project. The current host rejected a generic unprivileged user-namespace mapping probe; the installed Chrome has a separate AppArmor profile so that is not conclusive for Chrome. Do not relax AppArmor, sandbox, namespace or network restrictions. Stop on failure. A version response alone does **not** establish working renderer sandboxing: independently inspect user IDs, namespace separation, sandbox status, fd inheritance and cleanup under normal and abnormal exits on a disposable test host. Do not use any real credentials.
+
+## Original recommendations before Pi integration
+
+Run Playwright **inside** the worker too, using a reviewed read-only runtime accessible to its UID (the current Node runtime is below `/root`, intentionally inaccessible). Move browser actions and video capture there rather than allowing unrestricted CDP commands or file selectors from the privileged side. Define a narrow typed, size-bounded protocol over the private pipes, bind one process to one authorized session, drop the entire service on disconnect, and disable uploads, downloads, profile copy and privileged tools. Retain the upstream permission and pause checks. Isolation from other session members requires separate access design; shared tabs are not private logins. A separately reviewed networking layer would be needed before any online browsing. No Tailscale or proxy code is present.

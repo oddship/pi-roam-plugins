@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "oddship.browser",
+	"version": "0.2.0",
+	"title": "Oddship Browser",
+	"description": "Shared Chrome with an offline switch and separate owner-only public HTTPS browsing.",
+	"requires": ["pi.harness", "pi.sessions", "pi.transcript", "pi.files", "pi.environments"]
+}
