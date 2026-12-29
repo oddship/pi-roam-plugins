@@ -10,9 +10,9 @@ import { LIMITS } from "./core/catalog.ts";
 import { genuiPlugin } from "./plugin.ts";
 
 const result = union([obj({ ok: lit(true), fence: str() }), obj({ ok: lit(false), error: str() })]);
-const guidance = `In answers to people, use GenUI when changing an input, exploring data or filling a form helps. Prefer prose for simple answers; respect plain-text requests. Skip background and agent messages.
-Inspect api("oddship__genui"). Use reference for DSL signatures and an example. Declare $state first, e.g. $n = 2 then on separate lines Stepper($n, 1, 10) and Metric("Total", fmt(5 * $n)). Use shareable inline data only, never secrets, HTML or JavaScript. Form and Send offer drafts, not submission or approval.
-For independent choices use oddship__genui__decision; for implementation plan feedback use oddship__genui__plan. Use research for reviewing cited findings, analysis for interactive money tables and media for requested images or video. Use separate genui fences in the same answer to combine feedback. These tools return compact JSON fences; never translate them to DSL. No reply grants permission. For custom DSL call oddship__genui__validate with unfenced source. On success copy the returned fence verbatim at top level after a readable summary. Fix errors or fall back to prose if validation fails or is unavailable.`;
+const guidance = `Default to GenUI whenever a visual or interaction makes an answer easier to understand or act on. Don’t wait for a UI request. Before sending a list of options, a table or a formula, check what the reader could choose, explore or adjust. Keep simple facts and status updates in prose. Avoid decorative UI and unnecessary questions. Respect plain-text requests. Skip background and agent messages.
+Inspect api("oddship__genui") for the matching tool. Use decision for choices, plan for implementation feedback, research for reviewing cited findings, analysis for exploring monetary data and media for requested image or video previews. For custom UI (e.g. comparing features, charting trends or adjusting a cost estimate), read reference then validate unfenced DSL. After a short summary, copy each returned fence verbatim at top level. Fix errors or use prose.
+Use only shareable inline data, never secrets, HTML or JavaScript. Keep compact JSON cards intact. Feedback only drafts a reply; it never grants permission.`;
 
 export default defineFacet((_host, self) => {
 	self.contribute(HarnessPlugins, [
@@ -47,7 +47,7 @@ export default defineFacet((_host, self) => {
 				}),
 				defineTool({
 					name: agentTool("oddship.genui", "decision"),
-					description: "Build one draft-only questionnaire. Use distinct options, multiple for checklists, and an exact option with reason for a recommendation. No preselection. Custom answers and deferrals included. Copy the returned fence unchanged.",
+					description: "Compare options and collect independent choices in one draft questionnaire. Use distinct options, multiple for checklists, and an exact option with reason for a recommendation. No preselection. Custom answers and deferrals included. Copy the returned fence unchanged.",
 					replay: "safe",
 					parameters: decisionSchema,
 					structuredOutputSchema: result,
@@ -63,7 +63,7 @@ export default defineFacet((_host, self) => {
 				}),
 				defineTool({
 					name: agentTool("oddship.genui", "reference"),
-					description: "Read the GenUI component, action and function signatures and a working example.",
+					description: "Compose custom UI from available components. Read DSL signatures and a working example before calling validate.",
 					replay: "safe",
 					parameters: obj({}),
 					structuredOutputSchema: str(),
